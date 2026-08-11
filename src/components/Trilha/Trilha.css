@@ -1,0 +1,139 @@
+.trilha {
+
+    background:white;
+
+    border:1px solid var(--border);
+
+    border-radius:25px;
+
+    padding:25px;
+
+    margin-top:25px;
+
+}
+
+
+
+.trilha h2 {
+
+    color:var(--secondary);
+
+}
+
+
+
+.trilha-aulas {
+
+    display:flex;
+
+    flex-direction:column;
+
+    gap:15px;
+
+}
+
+
+
+.aula-item {
+
+
+    display:flex;
+
+    align-items:center;
+
+    gap:20px;
+
+
+    padding:15px;
+
+
+    border-radius:15px;
+
+
+}
+
+
+
+.aula-status {
+
+
+    width:45px;
+
+    height:45px;
+
+    border-radius:50%;
+
+
+    display:flex;
+
+    justify-content:center;
+
+    align-items:center;
+
+
+    font-weight:bold;
+
+
+}
+
+
+
+.concluida {
+
+
+    background:#f3e8ff;
+
+}
+
+
+
+.concluida .aula-status {
+
+
+    background:var(--primary);
+
+    color:white;
+
+
+}
+
+
+
+.atual {
+
+
+    background:#ede9fe;
+
+    border:2px solid var(--primary);
+
+}
+
+
+
+.atual .aula-status {
+
+
+    background:var(--primary);
+
+    color:white;
+
+
+}
+
+
+
+.bloqueada {
+
+
+    opacity:.5;
+
+}
+
+
+
+.bloqueada .aula-status {
+
+
+    background:#e2e8f0;
+
+}

@@ -1,0 +1,74 @@
+.questao {
+
+
+    background:white;
+
+
+    border:
+    1px solid var(--border);
+
+
+    padding:30px;
+
+
+    border-radius:20px;
+
+
+}
+
+
+
+.questao h2 {
+
+
+    color:var(--secondary);
+
+
+}
+
+
+
+.questao button {
+
+
+    width:100%;
+
+
+    padding:15px;
+
+
+    margin-top:12px;
+
+
+    border-radius:12px;
+
+
+    border:1px solid var(--border);
+
+
+    background:white;
+
+
+    cursor:pointer;
+
+
+    transition:.2s;
+
+
+}
+
+
+
+.questao button:hover {
+
+
+    background:#f3e8ff;
+
+
+    border-color:var(--primary);
+
+
+    color:var(--primary);
+
+
+}

@@ -1,0 +1,104 @@
+.stat-card{
+
+
+    background:white;
+
+
+    border:1px solid var(--border);
+
+
+    border-radius:20px;
+
+
+    padding:20px;
+
+
+    display:flex;
+
+
+    align-items:center;
+
+
+    gap:20px;
+
+
+    width:280px;
+
+
+}
+
+
+
+.stat-icon{
+
+
+    background:#f3e8ff;
+
+
+    color:var(--primary);
+
+
+    font-size:30px;
+
+
+    width:60px;
+
+
+    height:60px;
+
+
+    display:flex;
+
+
+    justify-content:center;
+
+
+    align-items:center;
+
+
+    border-radius:15px;
+
+
+}
+
+
+
+.stat-card h3{
+
+
+    color:var(--text-light);
+
+
+    margin:0;
+
+
+    font-size:15px;
+
+
+}
+
+
+
+.stat-card h2{
+
+
+    color:var(--secondary);
+
+
+    margin:5px 0;
+
+
+}
+
+
+
+.stat-card p{
+
+
+    color:var(--text-light);
+
+
+    margin:0;
+
+
+}
