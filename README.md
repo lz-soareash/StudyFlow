@@ -1,18 +1,53 @@
-# React + Vite
+# StudyFlow
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplicativo de estudos com gamificação (XP, níveis, streak, conquistas) e revisão espaçada.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Backend:** Django 6 + Django REST Framework + JWT (SimpleJWT)
+- **Frontend:** HTML/CSS/JS puro (servido pelo próprio Django), Bootstrap Icons via CDN
 
-## React Compiler
+## Estrutura
 
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
+```
+studyflow/
+├── backend/
+│   ├── config/          # settings, urls, wsgi, serve_frontend
+│   ├── apps/
+│   │   ├── accounts/    # usuário custom (login por e-mail), auth
+│   │   └── core/        # matérias, aulas, exercícios, conquistas, revisões
+│   ├── requirements.txt
+│   └── manage.py
+└── frontend/
+    ├── login.html, cadastro.html, dashboard.html, materias.html,
+    │   materia.html, aula.html, exercicios.html, revisao.html,
+    │   conquistas.html, favoritos.html, perfil.html
+    └── assets/
+        ├── css/styles.css
+        └── js/api.js, app.js
+```
 
-Note: This will impact Vite dev & build performances.
+## Como rodar
 
-## Expanding the ESLint configuration
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate          # Windows
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py seed_studyflow   # popula matérias, aulas, exercícios e conquistas
+python manage.py runserver
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Acesse `http://127.0.0.1:8000/login.html`.
+
+- **Entrar:** crie uma conta em `cadastro.html`
+- **Demo:** botão "Explorar com dados de exemplo" na tela de login (usuário Ana Demo)
+- **Admin:** `http://127.0.0.1:8000/admin/`
+
+## Funcionalidades
+
+- 10 matérias, 14 aulas, 16 exercícios e 17 conquistas
+- XP, níveis (com bônus), streak diário e meta de XP
+- Revisão espaçada das questões erradas
+- Favoritos, anotações por aula e histórico de atividade

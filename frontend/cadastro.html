@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyFlow · Criar conta</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="assets/css/styles.css" rel="stylesheet">
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo"><i class="bi bi-person-plus"></i><h1>StudyFlow</h1></div>
+    <p class="auth-subtitle">Crie sua conta e comece sua jornada.</p>
+    <label for="nome">Nome</label>
+    <input id="nome" type="text" placeholder="Digite seu nome" autocomplete="name">
+    <label for="email">Email</label>
+    <input id="email" type="email" placeholder="Digite seu email" autocomplete="email">
+    <label for="senha">Senha</label>
+    <input id="senha" type="password" placeholder="Digite sua senha" autocomplete="new-password">
+    <label for="nivel">Nível de estudo</label>
+    <select id="nivel">
+      <option>Ensino Fundamental</option>
+      <option selected>Ensino Médio</option>
+      <option>Ensino Superior</option>
+    </select>
+    <button class="auth-btn" onclick="criarConta()">Criar conta <i class="bi bi-arrow-right"></i></button>
+    <div class="auth-erro" id="erro"></div>
+    <p class="rodape">Já possui uma conta? <span onclick="window.location.href='login.html'">Entrar</span></p>
+  </div>
+  <script src="assets/js/api.js"></script>
+  <script>
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && document.activeElement.id === "senha") criarConta();
+    });
+    async function criarConta() {
+      const erro = document.getElementById("erro");
+      const nome = document.getElementById("nome").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const senha = document.getElementById("senha").value;
+      const nivel = document.getElementById("nivel").value;
+      erro.textContent = "";
+      if (!nome || !email || senha.length < 6) {
+        erro.textContent = "Preencha nome, e-mail e uma senha de pelo menos 6 caracteres.";
+        return;
+      }
+      try {
+        const r = await fetch(`${API_BASE}/auth/register/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nome: nome, email: email, password: senha, nivel: nivel }),
+        });
+        const data = await r.json();
+        if (!r.ok) throw data;
+        setTokens(data);
+        window.location.href = "dashboard.html";
+      } catch (e) {
+        erro.textContent = e.detail || "Erro ao criar a conta.";
+      }
+    }
+  </script>
+</body>
+</html>
