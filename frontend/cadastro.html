@@ -1,16 +1,40 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  cadastro.html — Página de criação de conta do StudyFlow
+
+  Esta página permite ao novo usuário:
+  1. Criar uma conta com nome, email, senha e nível de estudo
+  2. Redirecionar para a página de login
+
+  Fluxo de cadastro:
+  - O formulário envia POST para /api/auth/register/ com os dados do usuário
+  - O backend cria a conta e retorna tokens JWT
+  - Os tokens são salvos no localStorage via setTokens() (api.js)
+  - Após cadastro, o usuário é redirecionado para dashboard.html
+
+  Campos do formulário:
+  - Nome: nome completo do usuário
+  - Email: será usado como identificador de login
+  - Senha: mínimo de 6 caracteres
+  - Nível de estudo: Ensino Fundamental, Médio ou Superior
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyFlow · Criar conta</title>
+  <!-- Bootstrap Icons para ícones visuais -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <!-- Estilos globais do StudyFlow -->
   <link href="assets/css/styles.css" rel="stylesheet">
 </head>
 <body class="auth-page">
   <div class="auth-card">
+    <!-- Logo e nome do StudyFlow -->
     <div class="auth-logo"><i class="bi bi-person-plus"></i><h1>StudyFlow</h1></div>
     <p class="auth-subtitle">Crie sua conta e comece sua jornada.</p>
+
+    <!-- Campos do formulário de cadastro -->
     <label for="nome">Nome</label>
     <input id="nome" type="text" placeholder="Digite seu nome" autocomplete="name">
     <label for="email">Email</label>
@@ -18,42 +42,93 @@
     <label for="senha">Senha</label>
     <input id="senha" type="password" placeholder="Digite sua senha" autocomplete="new-password">
     <label for="nivel">Nível de estudo</label>
+    <!-- Select com níveis de estudo (define o caminho de aprendizado) -->
     <select id="nivel">
       <option>Ensino Fundamental</option>
       <option selected>Ensino Médio</option>
       <option>Ensino Superior</option>
     </select>
+
+    <!-- Botão de cadastro -->
     <button class="auth-btn" onclick="criarConta()">Criar conta <i class="bi bi-arrow-right"></i></button>
+
+    <!-- Mensagem de erro (exibida quando cadastro falha) -->
     <div class="auth-erro" id="erro"></div>
+
+    <!-- Link para página de login -->
     <p class="rodape">Já possui uma conta? <span onclick="window.location.href='login.html'">Entrar</span></p>
   </div>
+
+  <!-- api.js fornece: API_BASE, setTokens(), etc. -->
   <script src="assets/js/api.js"></script>
   <script>
+    // =========================================================================
+    // INICIALIZAÇÃO
+    // =========================================================================
+
+    /**
+     * Permite enviar o formulário pressionando Enter no campo de senha.
+     * UX: ao pressionar Enter em qualquer campo, o formulário é submetido.
+     */
     document.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && document.activeElement.id === "senha") criarConta();
     });
+
+    // =========================================================================
+    // FUNÇÃO DE CADASTRO
+    // =========================================================================
+
+    /**
+     * Cria uma nova conta de usuário.
+     *
+     * Fluxo:
+     * 1. Valida se todos os campos obrigatórios foram preenchidos
+     * 2. Verifica se a senha tem pelo menos 6 caracteres
+     * 3. Envia POST para /api/auth/register/
+     * 4. Se sucesso: salva tokens JWT e redireciona para dashboard
+     * 5. Se erro: exibe mensagem de erro
+     *
+     * Campos enviados:
+     * - nome: nome completo do usuário
+     * - email: identificador de login (deve ser único)
+     * - password: senha (mínimo 6 caracteres)
+     * - nivel: nível de estudo (Fundamental, Médio ou Superior)
+     */
     async function criarConta() {
       const erro = document.getElementById("erro");
       const nome = document.getElementById("nome").value.trim();
       const email = document.getElementById("email").value.trim();
       const senha = document.getElementById("senha").value;
       const nivel = document.getElementById("nivel").value;
+
+      // Limpa mensagem de erro anterior
       erro.textContent = "";
+
+      // Validação: campos obrigatórios e senha mínima
       if (!nome || !email || senha.length < 6) {
         erro.textContent = "Preencha nome, e-mail e uma senha de pelo menos 6 caracteres.";
         return;
       }
+
       try {
+        // Envia dados de cadastro para o backend
         const r = await fetch(`${API_BASE}/auth/register/`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ nome: nome, email: email, password: senha, nivel: nivel }),
         });
         const data = await r.json();
+
+        // Se a resposta não for OK, lança erro
         if (!r.ok) throw data;
+
+        // Salva tokens JWT retornados pelo backend
         setTokens(data);
+
+        // Redireciona para o dashboard (usuário já está logado)
         window.location.href = "dashboard.html";
       } catch (e) {
+        // Exibe mensagem de erro do backend ou mensagem padrão
         erro.textContent = e.detail || "Erro ao criar a conta.";
       }
     }

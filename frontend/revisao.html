@@ -1,5 +1,14 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  revisao.html — Página de revisões (repetição espaçada)
+
+  Mostra questões que o usuário errou anteriormente e que precisam ser revisadas.
+  Funciona como um quiz, mas sem sistema de vidas.
+  O sistema de repetição espaçada agenda automaticamente quando revisar.
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadRevisoes().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +19,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa as revisões ao carregar a página -->
   <script>loadRevisoes()</script>
 </body>
 </html>

@@ -1,3 +1,19 @@
+"""
+Serializers do app Core - EstudoFlow.
+
+Funções responsáveis por converter os modelos do banco de dados em
+dicionários JSON para envio ao frontend. Cada serializer inclui:
+- Dados básicos do modelo
+- Dados calculados (status, progresso, relacionamentos)
+
+SERIALIZERS:
+- serializer_materia: dados básicos de uma matéria com progresso
+- serializer_materia_detalhe: matéria completa com lista de aulas
+- serializer_aula: dados de uma aula com status do usuário
+- serializer_exercicio: exercício com alternativas
+- serializer_conquista: conquista com status de desbloqueio
+"""
+
 from apps.core.models import (
     Anotacao,
     Aula,
@@ -11,7 +27,26 @@ from apps.core.models import (
 from apps.core.services import progresso_materia
 
 
+# ==============================================================================
+# FUNÇÃO AUXILIAR: SERIALIZAÇÃO BÁSICA DE AULA
+# ==============================================================================
+
+
 def _aula_basica(aula, user):
+    """
+    Serializa os dados básicos de uma aula para um usuário específico.
+
+    Inclui:
+    - Dados da aula (id, título, descrição, XP, dificuldade, tempo)
+    - Status personalizado do usuário (concluída, favoritada, anotação)
+
+    Args:
+        aula: Instância do modelo Aula
+        user: Usuário logado (para verificar status)
+
+    Returns:
+        dict com dados da aula e status do usuário
+    """
     concluida = AulaConcluida.objects.filter(usuario=user, aula=aula).exists()
     favoritada = Favorito.objects.filter(usuario=user, aula=aula).exists()
     anotacao = Anotacao.objects.filter(usuario=user, aula=aula).first()
@@ -30,7 +65,27 @@ def _aula_basica(aula, user):
     }
 
 
+# ==============================================================================
+# SERIALIZERS DE MATÉRIA
+# ==============================================================================
+
+
 def serializer_materia(materia, user):
+    """
+    Serializa dados básicos de uma matéria.
+
+    Inclui:
+    - Dados da matéria (id, nome, descrição, ícone, cor, dificuldade)
+    - Contagem de aulas e exercícios ativos
+    - Progresso do usuário (0-100%)
+
+    Args:
+        materia: Instância do modelo Materia
+        user: Usuário logado
+
+    Returns:
+        dict com dados da matéria e progresso
+    """
     return {
         "id": materia.id,
         "nome": materia.nome,
@@ -45,12 +100,32 @@ def serializer_materia(materia, user):
 
 
 def serializer_materia_detalhe(materia, user):
+    """
+    Serializa dados completos de uma matéria, incluindo lista de aulas.
+
+    A lista de aulas inclui:
+    - Todos os dados básicos de cada aula
+    - Indicador 'atual': True se for a próxima aula não concluída
+    - Status de conclusão individual de cada aula
+
+    Args:
+        materia: Instância do modelo Materia
+        user: Usuário logado
+
+    Returns:
+        dict com dados da matéria e lista de aulas detalhadas
+    """
     data = serializer_materia(materia, user)
     aulas = list(materia.aulas.filter(ativa=True).order_by("ordem", "id"))
+
+    # Conjunto de IDs de aulas já concluídas pelo usuário
     concluidas = set(
         AulaConcluida.objects.filter(usuario=user, aula__materia=materia).values_list("aula_id", flat=True)
     )
+
+    # Identifica qual é a próxima aula não concluída (para indicar "aula atual")
     proxima_nao_concluida = next((a for a in aulas if a.id not in concluidas), None)
+
     data["aulas"] = [
         {
             **_aula_basica(aula, user),
@@ -61,7 +136,27 @@ def serializer_materia_detalhe(materia, user):
     return data
 
 
+# ==============================================================================
+# SERIALIZERS DE AULA
+# ==============================================================================
+
+
 def serializer_aula(aula, user):
+    """
+    Serializa dados completos de uma aula para exibição individual.
+
+    Inclui dados básicos da aula mais:
+    - Nome e cor da matéria pai
+    - Conteúdo textual completo
+    - Quantidade de exercícios vinculados
+
+    Args:
+        aula: Instância do modelo Aula
+        user: Usuário logado
+
+    Returns:
+        dict com dados completos da aula
+    """
     data = _aula_basica(aula, user)
     data["materia_nome"] = aula.materia.nome
     data["materia_cor"] = aula.materia.cor
@@ -70,7 +165,24 @@ def serializer_aula(aula, user):
     return data
 
 
+# ==============================================================================
+# SERIALIZERS DE EXERCÍCIO
+# ==============================================================================
+
+
 def serializer_exercicio(exercicio):
+    """
+    Serializa um exercício com suas alternativas.
+
+    Retorna dados do exercício mais a lista de alternativas
+    (apenas o texto, sem indicar qual está correta para evitar fraude).
+
+    Args:
+        exercicio: Instância do modelo Exercicio (com alternativas pré-carregadas)
+
+    Returns:
+        dict com dados do exercício e lista de alternativas
+    """
     return {
         "id": exercicio.id,
         "materia_id": exercicio.materia_id,
@@ -86,7 +198,25 @@ def serializer_exercicio(exercicio):
     }
 
 
+# ==============================================================================
+# SERIALIZERS DE CONQUISTA
+# ==============================================================================
+
+
 def serializer_conquista(conquista, user):
+    """
+    Serializa uma conquista com status de desbloqueio para o usuário.
+
+    Verifica se o usuário já desbloqueou esta conquista e inclui
+    essa informação no retorno.
+
+    Args:
+        conquista: Instância do modelo Conquista
+        user: Usuário logado
+
+    Returns:
+        dict com dados da conquista e status de desbloqueio
+    """
     desbloqueada = ConquistaUsuario.objects.filter(usuario=user, conquista=conquista).exists()
     return {
         "codigo": conquista.codigo,

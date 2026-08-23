@@ -1,5 +1,9 @@
-Django==6.0.7
-djangorestframework==3.17.1
-djangorestframework-simplejwt==5.5.1
-django-cors-headers==4.9.0
-python-dotenv
+# Dependências do backend StudyFlow
+# Instale com: pip install -r requirements.txt
+
+Django==6.0.7                          # Framework web principal (backend, ORM, admin)
+djangorestframework==3.17.1            # Django REST Framework: criação das APIs REST
+djangorestframework-simplejwt==5.5.1   # Autenticação JWT (login por token + blacklist de refresh)
+django-cors-headers==4.9.0             # Habilita CORS para o frontend acessar a API em outro domínio
+python-dotenv                          # Carrega variáveis de ambiente do arquivo .env (SECRET_KEY, DATABASE_URL...)
+psycopg[binary]                        # Driver PostgreSQL (usado quando DATABASE_URL é definido)

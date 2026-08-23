@@ -1,5 +1,13 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  favoritos.html — Lista de aulas favoritas
+
+  Mostra todas as aulas que o usuário marcou como favoritas (coração).
+  Permite remover dos favoritos e abrir a aula diretamente.
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadFavoritos().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +18,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa a lista de favoritos ao carregar a página -->
   <script>loadFavoritos()</script>
 </body>
 </html>

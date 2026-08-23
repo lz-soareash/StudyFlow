@@ -1,5 +1,14 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  dashboard.html — Página principal (Dashboard) do StudyFlow
+
+  Esta é a primeira página que o usuário vê após o login.
+  Exibe: estatísticas (streak, XP, nível), matérias com progresso e recomendações.
+
+  Arquitetura: Esta página é um "shell" mínimo. Todo o conteúdo é renderizado
+  dinamicamente pelo JavaScript em app.js → loadDashboard().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,8 +17,11 @@
   <link href="assets/css/styles.css" rel="stylesheet">
 </head>
 <body>
+  <!-- api.js: camada de autenticação JWT e chamadas à API -->
   <script src="assets/js/api.js"></script>
+  <!-- app.js: lógica de renderização do frontend (sidebar, dashboard, etc.) -->
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa o dashboard ao carregar a página -->
   <script>loadDashboard()</script>
 </body>
 </html>

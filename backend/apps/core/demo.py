@@ -1,3 +1,19 @@
+"""
+Dados de demonstração do app Core - EstudoFlow.
+
+Este módulo cria um usuário de exemplo (Ana Demo) com dados pré-populados
+para que novos usuários possam explorar o aplicativo sem criar uma conta.
+
+O usuário demo inclui:
+- 7 aulas concluídas ao longo de 3 dias
+- 12 tentativas de exercícios (10 acertos, 2 erros)
+- 11 registros de histórico
+- 3 aulas favoritadas
+- 2 anotações
+- 3 exercícios agendados para revisão
+- 7 conquistas desbloqueadas
+"""
+
 from datetime import date, timedelta
 
 from django.db import transaction
@@ -15,15 +31,48 @@ from apps.core.models import (
     Tentativa,
 )
 
+# E-mail do usuário de demonstração
 DEMO_EMAIL = "demo@studyflow.com"
 
 
+# ==============================================================================
+# FUNÇÕES AUXILIARES
+# ==============================================================================
+
+
 def _dia_atras(dias):
+    """
+    Retorna a data de 'dias' dias atrás a partir de hoje.
+
+    Usada para simular atividades ao longo dos últimos dias.
+
+    Args:
+        dias: Número de dias para subtrair da data atual
+
+    Returns:
+        date: Data calculada
+    """
     return date.today() - timedelta(days=dias)
+
+
+# ==============================================================================
+# CRIAÇÃO DO USUÁRIO DEMO
+# ==============================================================================
 
 
 @transaction.atomic
 def criar_usuario_demo():
+    """
+    Cria ou retorna o usuário de demonstração.
+
+    Se o usuário demo já existir (pelo e-mail), retorna o existente.
+    Caso contrário, cria um novo com todos os dados de exemplo.
+
+    Usado pelo endpoint /api/auth/demo/ para login rápido.
+
+    Returns:
+        User: Usuário demo (criado ou existente)
+    """
     user = User.objects.filter(email=DEMO_EMAIL).first()
     if not user:
         user = User.objects.create_user(
@@ -39,18 +88,39 @@ def criar_usuario_demo():
     return user
 
 
+# ==============================================================================
+# POPULAÇÃO DOS DADOS DE DEMONSTRAÇÃO
+# ==============================================================================
+
+
 def _popular_demo(user):
+    """
+    Popula o banco de dados com atividades de exemplo para o usuário demo.
+
+    Cria registros de:
+    1. Aulas concluídas (7 aulas ao longo de 3 dias)
+    2. Tentativas de exercícios (12 tentativas com mix de acertos/erros)
+    3. Histórico de atividades (11 registros variados)
+    4. Favoritos (3 aulas)
+    5. Anotações (2 aulas com notas)
+    6. Revisões agendadas (3 exercícios para revisar)
+    7. Conquistas desbloqueadas (7 conquistas)
+
+    Args:
+        user: Usuário demo recém-criado
+    """
     aulas = list(Aula.objects.filter(ativa=True).order_by("id"))
     por_id = {aula.id: aula for aula in aulas}
 
+    # --- 1. AULAS CONCLUÍDAS ---
     concluidas = [
-        (101, _dia_atras(3)),
-        (102, _dia_atras(2)),
-        (201, _dia_atras(2)),
-        (202, _dia_atras(1)),
-        (301, _dia_atras(1)),
-        (401, _dia_atras(1)),
-        (501, _dia_atras(0)),
+        (101, _dia_atras(3)),  # Operações Básicas (Matemática)
+        (102, _dia_atras(2)),  # Frações (Matemática)
+        (201, _dia_atras(2)),  # Classes Gramaticais (Português)
+        (202, _dia_atras(1)),  # Interpretação de Texto (Português)
+        (301, _dia_atras(1)),  # Era dos Descobrimentos (História)
+        (401, _dia_atras(1)),  # Geografia Física (Geografia)
+        (501, _dia_atras(0)),  # Citologia (Biologia)
     ]
     for aula_id, dia in concluidas:
         aula = por_id.get(aula_id)
@@ -60,6 +130,8 @@ def _popular_demo(user):
             usuario=user, aula=aula, defaults={"concluida_em": dia}
         )
 
+    # --- 2. TENTATIVAS DE EXERCÍCIOS ---
+    # Formato: (exercicio_id, acertou, xp_ganho, dias_atras)
     tentativas = [
         (1, True, 10, 2),
         (2, True, 10, 2),
@@ -88,6 +160,8 @@ def _popular_demo(user):
             data=_dia_atras(dias),
         )
 
+    # --- 3. HISTÓRICO DE ATIVIDADES ---
+    # Formato: (dias_atras, descrição, XP ganho)
     registros = [
         (3, "Aula concluída: Operações Básicas", 50),
         (2, "Aula concluída: Frações", 60),
@@ -110,11 +184,13 @@ def _popular_demo(user):
             data=_dia_atras(dias),
         )
 
+    # --- 4. FAVORITOS ---
     for aula_id in (202, 501, 801):
         aula = por_id.get(aula_id)
         if aula:
             Favorito.objects.get_or_create(usuario=user, aula=aula)
 
+    # --- 5. ANOTAÇÕES ---
     anotacoes = {
         101: "Lembrar da regra: o que fizer de um lado, faça do outro!",
         501: "Célula = unidade básica da vida.",
@@ -124,6 +200,7 @@ def _popular_demo(user):
         if aula:
             Anotacao.objects.get_or_create(usuario=user, aula=aula, defaults={"texto": texto})
 
+    # --- 6. REVISÕES AGENDADAS ---
     revisoes = [
         (3, _dia_atras(0), 1, 0),
         (6, _dia_atras(0), 1, 0),
@@ -143,6 +220,7 @@ def _popular_demo(user):
             },
         )
 
+    # --- 7. CONQUISTAS DESBLOQUEADAS ---
     codigos = [
         "PRIMEIRA_AULA",
         "CINCO_AULAS",

@@ -1,5 +1,19 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  perfil.html — Página de perfil do usuário
+
+  Mostra informações completas do usuário:
+  - Avatar com iniciais, nome e nível
+  - Estatísticas (XP, streak, conquistas)
+  - Meta diária de XP (editável)
+  - Progresso por matéria
+  - Resumo de estudos (aulas, favoritos, anotações, precisão)
+  - Conquistas recentes e próximas
+  - Histórico de atividades
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadPerfil().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +24,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa o perfil do usuário ao carregar a página -->
   <script>loadPerfil()</script>
 </body>
 </html>

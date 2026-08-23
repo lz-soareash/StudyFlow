@@ -1,5 +1,16 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  conquistas.html — Galeria de conquistas (badges/insígnias)
+
+  Mostra todas as conquistas disponíveis no sistema, divididas em:
+  - Desbloqueadas (usuário já conquistou)
+  - Bloqueadas (usuário ainda não conquistou)
+
+  Cada conquista tem: nome, descrição, XP de recompensa e status.
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadConquistas().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +21,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa a galeria de conquistas ao carregar a página -->
   <script>loadConquistas()</script>
 </body>
 </html>

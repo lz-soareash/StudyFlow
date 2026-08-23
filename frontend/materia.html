@@ -1,5 +1,13 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  materia.html — Detalhe de uma matéria específica (trilha de aprendizado)
+
+  Mostra a trilha de aulas da matéria selecionada com o progresso de cada aula.
+  Recebe o ID da matéria via query string: ?id=1
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadMateria().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +18,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa a trilha da matéria ao carregar a página -->
   <script>loadMateria()</script>
 </body>
 </html>

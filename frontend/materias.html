@@ -1,5 +1,13 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  materias.html — Listagem de todas as matérias disponíveis
+
+  Mostra todos os cursos/módulos que o usuário pode estudar.
+  Cada matéria é exibida como um card com: nome, descrição, progresso e número de aulas.
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadMaterias().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +18,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa a listagem de matérias ao carregar a página -->
   <script>loadMaterias()</script>
 </body>
 </html>

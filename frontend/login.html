@@ -1,62 +1,150 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  login.html — Página de login do StudyFlow
+
+  Esta página permite ao usuário:
+  1. Fazer login com email e senha
+  2. Explorar o app com uma conta demo (dados de exemplo)
+  3. Redirecionar para a página de cadastro
+
+  Fluxo de autenticação:
+  - O formulário envia POST para /api/auth/login/ com email e senha
+  - O backend retorna tokens JWT (access + refresh)
+  - Os tokens são salvos no localStorage via setTokens() (api.js)
+  - Após login, o usuário é redirecionado para dashboard.html
+
+  Se a sessão expirou (parâmetro ?expirada=1), uma mensagem de erro é exibida.
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyFlow · Entrar</title>
+  <!-- Bootstrap Icons para ícones visuais -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <!-- Estilos globais do StudyFlow -->
   <link href="assets/css/styles.css" rel="stylesheet">
 </head>
 <body class="auth-page">
   <div class="auth-card">
+    <!-- Logo e nome do StudyFlow -->
     <div class="auth-logo"><i class="bi bi-book-open"></i><h1>StudyFlow</h1></div>
     <p class="auth-subtitle">Aprenda no seu ritmo. Evolua todos os dias.</p>
+
+    <!-- Campos do formulário de login -->
     <label for="email">Email</label>
     <input id="email" type="email" placeholder="Digite seu email" autocomplete="email">
     <label for="senha">Senha</label>
     <input id="senha" type="password" placeholder="Digite sua senha" autocomplete="current-password">
+
+    <!-- Botão de login principal -->
     <button class="auth-btn" onclick="entrar()">Entrar <i class="bi bi-arrow-right"></i></button>
+
+    <!-- Divisor visual "ou" -->
     <div class="login-divisor">ou</div>
+
+    <!-- Botão de login demo (cria conta temporária automaticamente) -->
     <button class="auth-btn outline" onclick="entrarDemo()"><i class="bi bi-controller"></i> Explorar com dados de exemplo</button>
+
+    <!-- Mensagem de erro (exibida quando login falha ou sessão expirou) -->
     <div class="auth-erro" id="erro"></div>
+
+    <!-- Link para página de cadastro -->
     <p class="rodape">Não possui conta? <span onclick="window.location.href='cadastro.html'">Criar conta</span></p>
   </div>
+
+  <!-- api.js fornece: API_BASE, setTokens(), getToken(), etc. -->
   <script src="assets/js/api.js"></script>
   <script>
+    // =========================================================================
+    // INICIALIZAÇÃO
+    // =========================================================================
+
+    /**
+     * Verifica se o usuário foi redirecionado porque a sessão expirou.
+     * Se o parâmetro ?expirada=1 estiver na URL, exibe uma mensagem orientativa.
+     * Isso acontece quando o token JWT expirou e o usuário precisa fazer login novamente.
+     */
     const expirada = new URLSearchParams(location.search).get("expirada");
     if (expirada === "1") {
       document.getElementById("erro").textContent = "Sessão expirada. Entre novamente para continuar.";
     }
+
+    /**
+     * Permite enviar o formulário pressionando Enter no campo de senha.
+     * UX: ao pressionar Enter em qualquer campo, o formulário é submetido.
+     */
     document.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && document.activeElement.id === "senha") entrar();
     });
+
+    // =========================================================================
+    // FUNÇÕES DE LOGIN
+    // =========================================================================
+
+    /**
+     * Realiza o login do usuário com email e senha.
+     *
+     * Fluxo:
+     * 1. Valida se email e senha foram preenchidos
+     * 2. Envia POST para /api/auth/login/
+     * 3. Se sucesso: salva tokens JWT e redireciona para dashboard
+     * 4. Se erro: exibe mensagem de erro
+     */
     async function entrar() {
       const erro = document.getElementById("erro");
       const email = document.getElementById("email").value.trim();
       const senha = document.getElementById("senha").value;
+
+      // Limpa mensagem de erro anterior
       erro.textContent = "";
+
+      // Validação básica
       if (!email || !senha) {
         erro.textContent = "Preencha email e senha.";
         return;
       }
+
       try {
+        // Envia credenciais para o backend
         const r = await fetch(`${API_BASE}/auth/login/`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email: email, password: senha }),
         });
         const data = await r.json();
+
+        // Se a resposta não for OK, lança erro
         if (!r.ok) throw data;
+
+        // Salva tokens JWT no localStorage
         setTokens(data);
+
+        // Redireciona para o dashboard
         window.location.href = "dashboard.html";
       } catch (e) {
+        // Exibe mensagem de erro do backend ou mensagem padrão
         erro.textContent = e.detail || "E-mail ou senha inválidos.";
       }
     }
+
+    /**
+     * Realiza o login como usuário demo (conta temporária).
+     *
+     * O endpoint /api/auth/demo/ cria automaticamente:
+     * - Uma conta de teste com dados pré-populados
+     * - Tokens JWT para autenticação
+     *
+     * Útil para demonstração do app sem precisar criar uma conta.
+     */
     async function entrarDemo() {
       const r = await fetch(`${API_BASE}/auth/demo/`, { method: "POST" });
       const data = await r.json();
+
+      // Salva tokens JWT
       setTokens(data);
+
+      // Redireciona para o dashboard
       window.location.href = "dashboard.html";
     }
   </script>

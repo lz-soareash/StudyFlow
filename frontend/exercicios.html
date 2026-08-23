@@ -1,5 +1,19 @@
 <!doctype html>
 <html lang="pt-BR">
+<!--
+  exercicios.html — Página de exercícios (quiz interativo)
+
+  Apresenta questões de múltipla escolha com:
+  - Sistema de vidas (3 vidas, perde vida a cada erro)
+  - XP por acerto
+  - Conquistas desbloqueadas
+  - Tela de resultado no final
+
+  Pode filtrar exercícios por aula via query string: ?aula=101
+  Se não houver filtro, mostra exercícios de todas as matérias.
+
+  Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadExercicios().
+-->
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +24,7 @@
 <body>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>
+  <!-- Inicializa os exercícios ao carregar a página -->
   <script>loadExercicios()</script>
 </body>
 </html>
