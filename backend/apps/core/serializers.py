@@ -62,6 +62,7 @@ def _aula_basica(aula, user):
         "concluida": concluida,
         "favoritada": favoritada,
         "anotacao": anotacao.texto if anotacao else "",
+        "exercicios": aula.exercicios.filter(ativa=True).count(),
     }
 
 
@@ -126,13 +127,13 @@ def serializer_materia_detalhe(materia, user):
     # Identifica qual é a próxima aula não concluída (para indicar "aula atual")
     proxima_nao_concluida = next((a for a in aulas if a.id not in concluidas), None)
 
-    data["aulas"] = [
-        {
-            **_aula_basica(aula, user),
-            "atual": aula.id not in concluidas and aula.id == (proxima_nao_concluida.id if proxima_nao_concluida else None),
-        }
-        for aula in aulas
-    ]
+    data["aulas"] = []
+    for indice, aula in enumerate(aulas):
+        concluida = aula.id in concluidas
+        atual = not concluida and aula.id == (proxima_nao_concluida.id if proxima_nao_concluida else None)
+        # Bloqueada: ainda não concluída e existe alguma aula anterior não concluída
+        bloqueada = not concluida and any(a.id not in concluidas for a in aulas[:indice])
+        data["aulas"].append({**_aula_basica(aula, user), "atual": atual, "bloqueada": bloqueada})
     return data
 
 
@@ -162,7 +163,40 @@ def serializer_aula(aula, user):
     data["materia_cor"] = aula.materia.cor
     data["conteudo"] = aula.conteudo
     data["exercicios"] = aula.exercicios.filter(ativa=True).count()
+    data["bloqueada"] = _aula_bloqueada(aula.id, aula.materia_id, user)
     return data
+
+
+# ==============================================================================
+# SERIALIZADOR DE AULA (BLOQUEIO DA TRILHA)
+# ==============================================================================
+
+
+def _aula_bloqueada(aula_id, materia_id, user):
+    """
+    Verifica se uma aula está bloqueada na trilha para o usuário.
+
+    Uma aula está bloqueada se ainda não foi concluída e existe alguma
+    aula anterior (na ordem da trilha) que também não foi concluída.
+    Isso garante o fluxo sequencial: só a próxima aula pendente fica aberta.
+
+    Args:
+        aula_id: ID da aula verificada
+        materia_id: ID da matéria da aula
+        user: Usuário logado
+
+    Returns:
+        bool: True se a aula está bloqueada
+    """
+    aulas = list(Aula.objects.filter(materia_id=materia_id, ativa=True).order_by("ordem", "id"))
+    indice = next((i for i, a in enumerate(aulas) if a.id == aula_id), None)
+    if indice is None:
+        return False
+
+    concluidas = set(
+        AulaConcluida.objects.filter(usuario=user, aula__materia_id=materia_id).values_list("aula_id", flat=True)
+    )
+    return aula_id not in concluidas and any(a.id not in concluidas for a in aulas[:indice])
 
 
 # ==============================================================================

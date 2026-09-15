@@ -48,6 +48,7 @@ from apps.core.models import (
     Tentativa,
 )
 from apps.core.serializers import (
+    _aula_bloqueada,
     serializer_aula,
     serializer_conquista,
     serializer_exercicio,
@@ -88,6 +89,30 @@ def _lista_conquistas(user):
     return [serializer_conquista(c, user) for c in Conquista.objects.all().order_by("ordem", "id")]
 
 
+def _materias_do_usuario(user):
+    """
+    Retorna as matérias ativas de acordo com o nível de estudo do usuário.
+
+    O usuário informa seu nível de estudo no cadastro (Ensino Fundamental,
+    Ensino Médio ou Superior). Se houver matérias do nível correspondente,
+    apenas elas são exibidas. Para o nível Superior (sem matérias próprias)
+    ou quando nada corresponde, todas as matérias ativas são exibidas.
+
+    Args:
+        user: Usuário logado
+
+    Returns:
+        QuerySet de Materia filtrado pelo nível de estudo
+    """
+    queryset = Materia.objects.filter(ativa=True)
+    nivel = (user.nivel or "").strip()
+    if nivel:
+        correspondentes = queryset.filter(nivel=nivel)
+        if correspondentes.exists():
+            return correspondentes
+    return queryset
+
+
 # ==============================================================================
 # DASHBOARD
 # ==============================================================================
@@ -123,7 +148,7 @@ def dashboard_view(request):
             "precisao": calcular_precisao(user.tentativas.all()),
             "aulas_concluidas": user.aulas_concluidas.count(),
         },
-        "materias": [serializer_materia(m, user) for m in Materia.objects.filter(ativa=True).order_by("ordem", "id")[:6]],
+        "materias": [serializer_materia(m, user) for m in _materias_do_usuario(user)[:6]],
         "revisoes_pendentes": revisoes_pendentes,
         "conquistas_recentes": [c for c in _lista_conquistas(user) if c["desbloqueada"]][:3],
     })
@@ -144,7 +169,7 @@ def materias_view(request):
     """
     return Response([
         serializer_materia(m, request.user)
-        for m in Materia.objects.filter(ativa=True).order_by("ordem", "id")
+        for m in _materias_do_usuario(request.user)
     ])
 
 
@@ -195,6 +220,14 @@ def aula_detalhe_view(request, aula_id):
     aula = Aula.objects.filter(id=aula_id, ativa=True).select_related("materia").first()
     if not aula:
         return Response({"detail": "Aula não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+    # Bloqueia o acesso a aulas ainda não liberadas na trilha
+    if _aula_bloqueada(aula.id, aula.materia_id, request.user):
+        return Response(
+            {"detail": "Aula bloqueada. Conclua as aulas anteriores para desbloqueá-la."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     return Response(serializer_aula(aula, request.user))
 
 
@@ -220,6 +253,13 @@ def aula_concluir_view(request, aula_id):
     aula = Aula.objects.filter(id=aula_id, ativa=True).first()
     if not aula:
         return Response({"detail": "Aula não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+    # Bloqueia a conclusão de aulas fora da sequência da trilha
+    if _aula_bloqueada(aula.id, aula.materia_id, user):
+        return Response(
+            {"detail": "Aula bloqueada. Conclua as aulas anteriores para desbloqueá-la."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     # Verifica se a aula já foi concluída antes
     if AulaConcluida.objects.filter(usuario=user, aula=aula).exists():
@@ -308,22 +348,26 @@ def aula_anotacao_view(request, aula_id):
 @api_view(["GET"])
 def exercicios_view(request):
     """
-    Lista exercícios disponíveis, opcionalmente filtrando por aula.
+    Lista exercícios disponíveis, opcionalmente filtrando por aula ou matéria.
 
     Para cada exercício, inclui se o usuário já o respondeu antes.
 
     Query Params:
         aula: ID da aula para filtrar exercícios (opcional)
+        materia: ID da matéria para filtrar exercícios (opcional)
 
     Returns:
         200: Lista de exercícios serializados
     """
     user = request.user
     aula_id = request.query_params.get("aula")
+    materia_id = request.query_params.get("materia")
     queryset = user.tentativas.values_list("exercicio_id", flat=True)
     exercicios = []
     for e in _exercicios_do_banco():
         if aula_id and str(e.aula_id) != str(aula_id):
+            continue
+        if materia_id and str(e.materia_id) != str(materia_id):
             continue
         item = serializer_exercicio(e)
         item["respondido_antes"] = e.id in queryset
@@ -508,14 +552,17 @@ def perfil_view(request):
 
     # PUT: atualiza a meta diária de XP
     if request.method == "PUT":
-        meta = request.data.get("meta_diaria_xp")
-        if meta and int(meta) > 0:
-            user.meta_diaria_xp = int(meta)
+        try:
+            meta = int(request.data.get("meta_diaria_xp"))
+        except (TypeError, ValueError):
+            meta = 0
+        if meta > 0:
+            user.meta_diaria_xp = meta
             user.save(update_fields=["meta_diaria_xp"])
 
     # Prepara os dados para a resposta
     historico = list(Historico.objects.filter(usuario=user).order_by("-data"))
-    materias = [serializer_materia(m, user) for m in Materia.objects.filter(ativa=True).order_by("ordem", "id")]
+    materias = [serializer_materia(m, user) for m in _materias_do_usuario(user)]
     conquistas = _lista_conquistas(user)
 
     return Response({

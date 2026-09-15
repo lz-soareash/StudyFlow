@@ -19,9 +19,10 @@
  * 6. Aulas (conteúdo, favoritos, anotações)
  * 7. Exercícios (quiz com vidas e XP)
  * 8. Revisões (sistema de repetição espaçada)
- * 9. Conquistas (badges/insignias)
- * 10. Favoritos
- * 11. Perfil do usuário
+ * 9. Vestibular ENEM (simulados com questões reais via api.enem.dev)
+ * 10. Conquistas (badges/insignias)
+ * 11. Favoritos
+ * 12. Perfil do usuário
  */
 
 // =============================================================================
@@ -34,6 +35,7 @@ const NAV_ITENS = [
   ["dashboard", "Dashboard", "dashboard.html", "bi-house"],
   ["materias", "Matérias", "materias.html", "bi-book"],
   ["exercicios", "Exercícios", "exercicios.html", "bi-list-check"],
+  ["enem", "Vestibular", "enem.html", "bi-mortarboard"],
   ["revisoes", "Revisões", "revisao.html", "bi-arrow-repeat"],
   ["conquistas", "Conquistas", "conquistas.html", "bi-trophy"],
   ["favoritos", "Favoritos", "favoritos.html", "bi-heart"],
@@ -100,12 +102,32 @@ function itemAtivo() {
     "materias.html": "materias",
     "materia.html": "materias",    // Detalhe usa mesma chave da listagem
     "exercicios.html": "exercicios",
+    "enem.html": "enem",
     "revisao.html": "revisoes",
     "conquistas.html": "conquistas",
     "favoritos.html": "favoritos",
     "perfil.html": "perfil",
   };
   return map[p] || null;
+}
+
+/**
+ * Retorna uma saudação de acordo com o horário do dia
+ * @returns {string} "Bom dia", "Boa tarde" ou "Boa noite"
+ */
+function saudacao() {
+  const h = new Date().getHours();
+  if (h < 12) return "Bom dia";
+  if (h < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+/**
+ * Gera o HTML de um indicador de carregamento (spinner)
+ * @returns {string} HTML do loader
+ */
+function loaderHTML() {
+  return `<div class="loader"><div class="spinner"></div></div>`;
 }
 
 // =============================================================================
@@ -119,15 +141,38 @@ function itemAtivo() {
  */
 function sidebarHTML() {
   const ativo = itemAtivo();
+  const user = getUser() || {};
+  const nome = user.nome || user.first_name || "Estudante";
+  const iniciais = String(nome)
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase();
+  const ni = (navData && navData.usuario && navData.usuario.nivel_info) || {};
+
   return `
     <aside class="sidebar">
-      <div class="sidebar-logo"><i class="bi bi-book-open"></i><span>StudyFlow</span></div>
+      <div class="sidebar-logo">
+        <div class="logo-box"><i class="bi bi-book-open"></i></div>
+        <div class="logo-text">StudyFlow<small>estude +</small></div>
+      </div>
       <nav>
         ${NAV_ITENS.map(
           ([key, label, href, icon]) =>
             `<a class="sidebar-link ${ativo === key ? "active" : ""}" href="${href}"><i class="bi ${icon}"></i><span>${label}</span></a>`
         ).join("")}
       </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <div class="avatar-mini">${escapeHtml(iniciais)}</div>
+          <div>
+            <strong>${escapeHtml(nome)}</strong>
+            <small>${ni.nivel ? `Nível ${ni.nivel} · ${ni.titulo}` : "Estudante"}</small>
+          </div>
+        </div>
+      </div>
     </aside>`;
 }
 
@@ -159,12 +204,11 @@ async function layout(data) {
       ${sidebarHTML()}
       <main class="main">
         <header class="navbar">
-          <h2>Boa tarde, ${escapeHtml(nome)} 👋</h2>
+          <h2>${saudacao()}, ${escapeHtml(nome)} 👋</h2>
           <div class="pills">
-            ${u.streak !== undefined ? `<span class="pill"><i class="bi bi-fire"></i> ${u.streak} dia(s)</span>` : ""}
-            ${u.xp_hoje !== undefined ? `<span class="pill"><i class="bi bi-star"></i> ${u.xp_hoje}/${u.meta_diaria_xp} XP hoje</span>` : ""}
-            ${ni.nivel ? `<span class="pill nivel"><i class="bi bi-bar-chart"></i> Nv. ${ni.nivel} · ${ni.titulo}</span>` : ""}
-            <span class="chip-user"><i class="bi bi-person"></i> ${escapeHtml(nome)}</span>
+            ${u.streak !== undefined ? `<span class="pill fire"><i class="bi bi-fire"></i> ${u.streak} ${u.streak === 1 ? "dia" : "dias"}</span>` : ""}
+            ${u.xp_hoje !== undefined ? `<span class="pill xp"><i class="bi bi-star"></i> ${u.xp_hoje}/${u.meta_diaria_xp} XP hoje</span>` : ""}
+            ${ni.nivel ? `<span class="pill nivel" title="${ni.xp_faltando} XP para o nível ${ni.nivel + 1}"><i class="bi bi-bar-chart"></i> Nv. ${ni.nivel} · ${ni.titulo}<span class="pill-bar"><i style="width:${Math.max(2, ni.progresso)}%"></i></span></span>` : ""}
             <button class="btn-logout" title="Sair" onclick="logout()"><i class="bi bi-box-arrow-right"></i></button>
           </div>
         </header>
@@ -222,7 +266,7 @@ function statCard(icon, titulo, valor, desc) {
  * @returns {string} HTML do cartão
  */
 function cardMateria(m) {
-  return `<div class="card">
+  return `<div class="card" style="--card-color:${m.cor}">
     <h2>${m.icone} ${escapeHtml(m.nome)}</h2>
     <p>${escapeHtml(m.descricao)}</p>
     <div class="progress-container"><div class="progress" style="width:${m.progresso}%"></div></div>
@@ -253,21 +297,38 @@ async function loadDashboard() {
   // Lógica de recomendação: mostra revisões pendentes ou sugere matérias
   const recomendacao =
     navData.revisoes_pendentes > 0
-      ? `<h3>Hora de revisar</h3>
+      ? `<h3><i class="bi bi-arrow-repeat"></i> Hora de revisar</h3>
          <p>Você tem ${navData.revisoes_pendentes} ${navData.revisoes_pendentes === 1 ? "questão" : "questões"} para revisar hoje. Revisar agora ajuda a fixar o conteúdo.</p>
          <button class="btn" onclick="window.location.href='revisao.html'">Ir para revisões</button>`
-      : `<h3>Continue praticando</h3>
+      : `<h3><i class="bi bi-book-open"></i> Continue praticando</h3>
          <p>Você tem ${u.aulas_concluidas} aulas concluídas. Escolha uma matéria para avançar no seu ritmo.</p>
          <button class="btn" onclick="window.location.href='materias.html'">Ver matérias</button>`;
 
   el.innerHTML = `
-    <h1>Olá, ${escapeHtml(u.nome)}</h1>
-    <p class="subtitulo">Continue evoluindo nos seus estudos.</p>
+    <section class="hero">
+      <div class="hero-left" style="position:relative;z-index:1">
+        <div class="hero-chip"><i class="bi bi-mortarboard"></i> Sequência de ${u.streak} ${u.streak === 1 ? "dia" : "dias"}</div>
+        <h1>Continue evoluindo, ${escapeHtml(u.nome)}!</h1>
+        <p class="hero-sub">Você dominou <strong>${u.aulas_concluidas} aulas</strong> até agora. Que tal manter o ritmo hoje?</p>
+        <div class="hero-level">
+          <small><i class="bi bi-bar-chart"></i> Nível ${ni.nivel} · ${escapeHtml(ni.titulo)}</small>
+          <div class="progress-container"><div class="progress" style="width:${ni.progresso}%"></div></div>
+          <small>${escapeHtml(ni.xp_faltando)} XP para o nível ${ni.nivel + 1}</small>
+        </div>
+      </div>
+      <div class="hero-xp">
+        <div class="hero-xp-num">${u.xp_hoje}</div>
+        <span>XP hoje</span>
+        <small>meta: ${u.meta_diaria_xp} XP</small>
+      </div>
+    </section>
+
     <section class="stats">
       ${statCard("bi-fire", "Sequência", `${u.streak} ${u.streak === 1 ? "dia" : "dias"}`, "Continue estudando")}
-      ${statCard("bi-bullseye", "Meta diária", `${u.xp_hoje}/${u.meta_diaria_xp} XP`, "XP de hoje")}
-      ${statCard("bi-star", "Nível", `${ni.nivel} · ${ni.titulo}`, `${u.xp} XP acumulados`)}
+      ${statCard("bi-bullseye", "Meta diária", `${u.xp_hoje}/${u.meta_diaria_xp} XP`, "XP acumulado")}
+      ${statCard("bi-star", "Nível", `${ni.nivel} · ${escapeHtml(ni.titulo)}`, `${u.xp} XP totais`)}
     </section>
+
     <div class="section-title"><i class="bi bi-book-open"></i><h2>Continue estudando</h2></div>
     <div class="cards-grid">${navData.materias.map(cardMateria).join("")}</div>
     <div class="section-title"><i class="bi bi-lightbulb"></i><h2>Recomendação</h2></div>
@@ -285,12 +346,12 @@ async function loadDashboard() {
  * @returns {string} HTML do cartão
  */
 function materiaCard(m) {
-  return `<div class="materia-card">
+  return `<div class="materia-card" style="--card-color:${m.cor};--card-color-soft:${m.cor}22">
     <div class="materia-header">
       <div class="materia-icon">${m.icone}</div>
       <h2>${escapeHtml(m.nome)}</h2>
     </div>
-    <div class="materia-info"><span>📚 ${m.aulas} aulas</span><span>📝 ${m.exercicios} exercícios</span></div>
+    <div class="materia-info"><span><i class="bi bi-book"></i>${m.aulas} aulas</span><span><i class="bi bi-list-check"></i>${m.exercicios} exercícios</span></div>
     <div class="progress-container"><div class="progress" style="width:${m.progresso}%"></div></div>
     <p class="porcentagem">${m.progresso}% concluído</p>
     <button class="btn" onclick="window.location.href='materia.html?id=${m.id}'">Continuar estudando</button>
@@ -305,9 +366,9 @@ async function loadMaterias() {
   await layout();
   const el = document.getElementById("page-content");
   el.innerHTML = `
-    <h1>Matérias 📚</h1>
+    <h1>Matérias</h1>
     <p class="subtitulo">Escolha uma matéria para continuar seus estudos.</p>
-    <div class="materias-grid" id="grid"></div>`;
+    <div class="materias-grid" id="grid">${loaderHTML()}</div>`;
   const materias = await apiFetch("/materias/");
   document.getElementById("grid").innerHTML = materias.map(materiaCard).join("");
 }
@@ -326,7 +387,9 @@ async function loadMaterias() {
 function aulaItem(a) {
   const status = a.concluida ? "✓" : a.atual ? "▶" : "🔒";
   const cls = a.concluida ? "concluida" : a.atual ? "atual" : "";
-  return `<button class="aula-item ${cls}" onclick="window.location.href='aula.html?id=${a.id}'">
+  const bloqueada = a.bloqueada && !a.concluida && !a.atual;
+  return `<button class="aula-item ${cls}" ${bloqueada ? "disabled title='Conclua a aula anterior para desbloquear'" : ""}
+    onclick="window.location.href='aula.html?id=${a.id}'">
     <span class="aula-status">${status}</span>
     <span>
       <h3>${escapeHtml(a.titulo)}</h3>
@@ -392,7 +455,28 @@ async function loadAula() {
     return;
   }
 
-  aulaState = await apiFetch(`/aulas/${id}/`);
+  try {
+    aulaState = await apiFetch(`/aulas/${id}/`);
+  } catch (e) {
+    el.innerHTML = `<div class="revisao-vazio">
+      <i class="bi bi-lock"></i>
+      <h1>Aula bloqueada</h1>
+      <p>${escapeHtml((e && e.detail) || "Conclua as aulas anteriores para desbloquear esta aula.")}</p>
+      <a class="btn" href="materias.html">Voltar para as matérias</a>
+    </div>`;
+    return;
+  }
+
+  if (aulaState.bloqueada) {
+    el.innerHTML = `<div class="revisao-vazio">
+      <i class="bi bi-lock"></i>
+      <h1>Aula bloqueada</h1>
+      <p>Conclua a aula anterior da trilha para desbloquear esta aula.</p>
+      <a class="btn" href="materias.html">Voltar para as matérias</a>
+    </div>`;
+    return;
+  }
+
   renderAula();
 }
 
@@ -471,14 +555,19 @@ async function toggleFavorito() {
  * Envia requisição POST e exibe mensagem com XP ganho
  */
 async function concluirAula() {
-  const data = await apiFetch(`/aulas/${aulaState.id}/concluir/`, { method: "POST" });
-  if (data.ja_concluida) {
-    mostrarMensagem("info", "Essa aula já foi concluída.");
-    return;
+  try {
+    const data = await apiFetch(`/aulas/${aulaState.id}/concluir/`, { method: "POST" });
+    if (data.ja_concluida) {
+      mostrarMensagem("info", "Essa aula já foi concluída.");
+      return;
+    }
+    mostrarMensagem("sucesso", `+${data.xp_ganho} XP conquistados!`);
+    aulaState.concluida = true;
+    aulaState.atual = false;
+    renderAula();
+  } catch (e) {
+    mostrarMensagem("erro", (e && e.detail) || "Não foi possível concluir esta aula.");
   }
-  mostrarMensagem("sucesso", `+${data.xp_ganho} XP conquistados!`);
-  aulaState.concluida = true;
-  renderAula();
 }
 
 /**
@@ -521,17 +610,135 @@ const exState = {
  * Pode filtrar por aula específica via query string (?aula=101)
  * Se não houver exercícios, mostra mensagem e link para matérias
  */
+/**
+ * Carrega e inicializa os exercícios
+ * Fluxo:
+ *   - Sem query string: página inicial (escolha da matéria)
+ *   - ?materia=ID: seletor de aulas da matéria
+ *   - ?aula=ID: inicia o quiz direto da aula
+ */
 async function loadExercicios() {
   await layout();
+  const params = new URLSearchParams(location.search);
+  const aula = params.get("aula");
+  const materia = params.get("materia");
+
+  if (aula) {
+    iniciarQuizExercicios({ aula });
+    return;
+  }
+  if (materia) {
+    renderAulaPicker(materia);
+    return;
+  }
+
   const el = document.getElementById("page-content");
-  const aula = new URLSearchParams(location.search).get("aula");
-  const lista = await apiFetch(`/exercicios/${aula ? `?aula=${aula}` : ""}`);
+  el.innerHTML = `
+    <h1>Exercícios</h1>
+    <p class="subtitulo">Pratique resolvendo questões. Escolha uma matéria para começar.</p>
+    <div class="section-title"><h2>Escolha uma matéria</h2></div>
+    <div class="materias-grid" id="grid">${loaderHTML()}</div>`;
+
+  const materias = await apiFetch(`/materias/`);
+  document.getElementById("grid").innerHTML = materias.map(exercicioMateriaCard).join("");
+}
+
+/**
+ * Cartão de matéria para a página inicial de exercícios
+ * Abre o seletor de aulas da matéria (exercicios.html?materia=ID)
+ */
+function exercicioMateriaCard(m) {
+  return `<div class="materia-card" style="--card-color:${m.cor};--card-color-soft:${m.cor}22">
+    <div class="materia-header">
+      <div class="materia-icon">${m.icone}</div>
+      <h2>${escapeHtml(m.nome)}</h2>
+    </div>
+    <div class="materia-info"><span><i class="bi bi-list-check"></i>${m.exercicios} exercícios</span></div>
+    <button class="btn" onclick="window.location.href='exercicios.html?materia=${m.id}'">Treinar exercícios</button>
+  </div>`;
+}
+
+/**
+ * Item de aula no seletor de exercícios
+ * Aulas bloqueadas ou sem exercícios ficam desabilitadas
+ */
+function aulaExercicioItem(a) {
+  const indisponivel = a.bloqueada || a.exercicios === 0;
+  const motivo = a.bloqueada ? "Conclua a aula anterior para desbloquear" : "Nenhum exercício para esta aula";
+  const status = a.concluida ? "✓" : a.atual ? "▶" : "";
+  return `<button class="aula-item ${a.concluida ? "concluida" : ""} ${a.atual ? "atual" : ""}"
+    ${indisponivel ? `disabled title='${motivo}'` : `onclick="iniciarQuizExercicios({ aula: ${a.id} })"`}>
+    <span class="aula-status">${status}</span>
+    <span>
+      <h3>${escapeHtml(a.titulo)}</h3>
+      <p>${indisponivel ? motivo : `${a.exercicios} exercícios`}</p>
+    </span>
+    ${indisponivel ? "" : '<span class="aula-xp"><i class="bi bi-list-check"></i></span>'}
+  </button>`;
+}
+
+/**
+ * Renderiza o seletor de aulas de uma matéria para treinar exercícios
+ */
+async function renderAulaPicker(materiaId) {
+  const el = document.getElementById("page-content");
+  el.innerHTML = `
+    <h1>Exercícios</h1>
+    <p class="subtitulo">Carregando as aulas da matéria...</p>
+    <div class="materias-grid" id="grid">${loaderHTML()}</div>`;
+
+  const m = await apiFetch(`/materias/${materiaId}/`);
+
+  if (m.exercicios === 0) {
+    el.innerHTML = `<div class="revisao-vazio">
+      <i class="bi bi-list-check"></i>
+      <h1>Nenhum exercício disponível</h1>
+      <p>Essa matéria ainda não tem exercícios cadastrados.</p>
+      <a class="btn" href="exercicios.html">Escolher outra matéria</a>
+    </div>`;
+    return;
+  }
+
+  el.innerHTML = `
+    <div class="materia-header-card" style="border-left-color:${m.cor}">
+      <div class="materia-icone-g" style="background:${m.cor}">${m.icone}</div>
+      <div>
+        <h1>Exercícios de ${escapeHtml(m.nome)}</h1>
+        <p>Escolha uma aula ou treine todas as questões da matéria.</p>
+      </div>
+    </div>
+    <div class="section-title"><h2>Aulas</h2></div>
+    <div class="trilha">${m.aulas.map(aulaExercicioItem).join("")}</div>
+    <div class="section-title"><h2>Todos os exercícios</h2></div>
+    <button class="proxima" onclick="iniciarQuizExercicios({ materia: ${m.id} })">
+      Todas as questões da matéria (${m.exercicios}) <i class="bi bi-arrow-right"></i>
+    </button>`;
+}
+
+/**
+ * Inicia o quiz de exercícios filtrando por aula ou matéria
+ * Carrega a lista de questões e renderiza a primeira
+ *
+ * @param {Object} opcoes - { aula: id } ou { materia: id }
+ */
+async function iniciarQuizExercicios({ aula, materia } = {}) {
+  const el = document.getElementById("page-content");
+  el.innerHTML = `
+    <h1>Exercícios</h1>
+    <p class="subtitulo">Carregando questões...</p>
+    <div class="materias-grid">${loaderHTML()}</div>`;
+
+  const params = new URLSearchParams();
+  if (aula) params.set("aula", aula);
+  if (materia) params.set("materia", materia);
+  const query = params.toString() ? `?${params}` : "";
+  const lista = await apiFetch(`/exercicios/${query}`);
 
   if (!lista.length) {
     el.innerHTML = `
       <h1>Exercícios</h1>
       <p class="subtitulo">Nenhum exercício disponível por aqui.</p>
-      <a class="btn" href="materias.html">Voltar para as matérias</a>`;
+      <a class="btn" href="exercicios.html">Escolher outra matéria</a>`;
     return;
   }
 
@@ -570,6 +777,14 @@ function renderQuestao() {
   const total = exState.lista.length;
   const res = exState.resultado;
 
+  // Marca a alternativa correta e a errada (após responder)
+  const altCls = (i) => {
+    if (!exState.respondido) return exState.selecionada === i ? "selecionada" : "";
+    if (i === res.alternativa_correta_index) return "correta";
+    if (i === exState.selecionada && !res.acertou) return "errada";
+    return "";
+  };
+
   // HTML do resultado (após responder)
   const resultadoHtml = res
     ? `<div class="resultado ${res.acertou ? "correto" : "errado"}">
@@ -600,7 +815,7 @@ function renderQuestao() {
       <div class="alternativas">
         ${q.alternativas
           .map(
-            (a, i) => `<button class="alternativa ${exState.selecionada === i ? "selecionada" : ""}"
+            (a, i) => `<button class="alternativa ${altCls(i)}"
               ${exState.respondido ? "disabled" : ""} onclick="selecionarAlternativa(${i})">
               ${escapeHtml(a.texto)}
             </button>`
@@ -765,6 +980,14 @@ function renderRevisao() {
   const total = revState.lista.length;
   const res = revState.resultado;
 
+  // Marca a alternativa correta e a errada (após responder)
+  const altCls = (i) => {
+    if (!revState.respondido) return revState.selecionada === i ? "selecionada" : "";
+    if (i === res.alternativa_correta_index) return "correta";
+    if (i === revState.selecionada && !res.acertou) return "errada";
+    return "";
+  };
+
   const resultadoHtml = res
     ? `<div class="resultado ${res.acertou ? "correto" : "errado"}">
         <h3>${res.acertou ? "<i class='bi bi-check-lg'></i> Resposta correta!" : "<i class='bi bi-x-lg'></i> Resposta incorreta"}</h3>
@@ -790,7 +1013,7 @@ function renderRevisao() {
       <div class="alternativas">
         ${q.alternativas
           .map(
-            (a, i) => `<button class="alternativa ${revState.selecionada === i ? "selecionada" : ""}"
+            (a, i) => `<button class="alternativa ${altCls(i)}"
               ${revState.respondido ? "disabled" : ""} onclick="selecionarRevisao(${i})">
               ${escapeHtml(a.texto)}
             </button>`
@@ -859,6 +1082,358 @@ function renderFimRevisao() {
 }
 
 // =============================================================================
+// ENEM / VESTIBULAR (QUESTÕES REAIS VIA api.enem.dev)
+// =============================================================================
+
+/** Estado global do treino do ENEM */
+const enemState = {
+  provas: [],          // Provas disponíveis retornadas pela API
+  status: null,        // Estatísticas do usuário no ENEM
+  ano: null,           // Ano da prova selecionada
+  disciplina: null,    // Disciplina selecionada
+  questoes: [],        // Questões carregadas da prova escolhida
+  atuais: [],          // Lote atual do treino (sequência embaralhada)
+  atual: 0,            // Índice da questão atual no lote
+  selecionada: null,   // Letra selecionada pelo usuário
+  respondido: false,   // Se a questão atual já foi respondida
+  resultado: null,     // Dados retornados pelo backend
+  acertos: 0,
+  erros: 0,
+};
+
+/**
+ * Converte o contexto (markdown simples) de uma questão do ENEM em HTML.
+ * - Escapa HTML para prevenir XSS
+ * - Converte imagens "![](url)" em <img>
+ * - Converte quebras de linha em <br>
+ *
+ * @param {string} contexto - Texto do contexto da questão
+ * @returns {string} HTML seguro para renderização
+ */
+function contextoEnemHtml(contexto) {
+  return escapeHtml(contexto || "")
+    .replace(/\r\n/g, "\n")
+    // Remove o placeholder quebrado que a API usa no lugar da figura real
+    .replace(/!\[[^\]]*\]\(https?:\/\/enem\.dev\/broken-image\.svg\)/g, "")
+    // Converte imagens "![](url)" em <img>
+    .replace(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g, `<img class="questao-fig" src="$1" alt="Imagem da questão">`)
+    // Negrito simples (**texto**) da API em <strong>
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\n/g, "<br>");
+}
+
+/**
+ * Monta o HTML completo do enunciado de uma questão do ENEM:
+ * texto de contexto, figuras reais (files) e o título quando significativo.
+ * Evita exibir o rótulo genérico "Questão N - ENEM YYYY" como enunciado.
+ *
+ * @param {Object} q - Questão completa (context, files, title, alternativas)
+ * @returns {string} HTML do enunciado
+ */
+function enunciadoEnemHtml(q) {
+  const partes = [];
+  const contexto = (q.context || "").trim();
+  if (contexto) partes.push(`<p class="enunciado-texto">${contextoEnemHtml(contexto)}</p>`);
+
+  (q.files || []).forEach((f) => {
+    const src = typeof f === "string" ? f : (f && (f.url || f.src)) || "";
+    if (src) partes.push(`<img class="questao-fig" src="${escapeHtml(src)}" alt="Figura da questão">`);
+  });
+
+  const titulo = (q.title || "").trim();
+  if (titulo && !/^Quest[aã]o\s+\d+(\s*-\s*ENEM\s*\d+)?$/i.test(titulo)) {
+    partes.push(`<p class="enunciado-titulo">${escapeHtml(titulo)}</p>`);
+  }
+  return partes.join("");
+}
+
+/** Embaralha um array (Fisher–Yates) e retorna uma cópia */
+function embaralhar(lista) {
+  const a = [...lista];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * Primeira função chamada pela página enem.html.
+ * Monta o layout e carrega a tela de configuração do simulado.
+ */
+async function loadEnem() {
+  await layout();
+  await carregarSetupEnem();
+}
+
+/**
+ * Carrega e renderiza a tela de setup do simulado do ENEM.
+ * Mostra as estatísticas do usuário, o seletor de ano/prova e de disciplina.
+ */
+async function carregarSetupEnem() {
+  const el = document.getElementById("page-content");
+  el.innerHTML = `
+    <h1>Vestibular</h1>
+    <p class="subtitulo">Treine com questões reais do ENEM.</p>
+    ${loaderHTML()}`;
+
+  const [provas, status] = await Promise.all([
+    apiFetch("/enem/provas/"),
+    apiFetch("/enem/status/"),
+  ]).catch(() => [null, null]);
+
+  if (!provas) {
+    el.innerHTML = `
+      <h1>Vestibular</h1>
+      <p class="subtitulo">Não foi possível carregar as provas agora. Tente novamente em instantes.</p>
+      <button class="btn" onclick="carregarSetupEnem()">Tentar de novo</button>`;
+    return;
+  }
+
+  // Ordena provas da mais recente para a mais antiga
+  enemState.provas = [...provas].sort((a, b) => b.year - a.year);
+  enemState.status = status || enemState.status || null;
+  enemState.ano = null;
+  enemState.disciplina = null;
+
+  const st = enemState.status || { total: 0, acertos: 0, erros: 0, precisao: 0 };
+
+  el.innerHTML = `
+    <h1>Vestibular</h1>
+    <p class="subtitulo">Treine com questões reais do ENEM. Cada acerto vale +10 XP!</p>
+    <section class="enem-stats">
+      ${statCard("bi-collection", "Questões respondidas", st.total, `${st.total === 1 ? "questão" : "questões"} até aqui`)}
+      ${statCard("bi-check-circle", "Acertos", st.acertos, `${st.erros} erros`)}
+      ${statCard("bi-bullseye", "Precisão", `${st.precisao}%`, "no vestibular")}
+    </section>
+    <div class="enem-setup">
+      <div class="step-label"><span class="step-num">1</span> Escolha o ano da prova</div>
+      <div class="enem-years" id="enem-anos">
+        ${enemState.provas.map((p) => `<button class="chip-select" onclick="escolherAnoEnem(${p.year})">ENEM ${p.year}</button>`).join("")}
+      </div>
+      <div class="step-label"><span class="step-num">2</span> Escolha a disciplina</div>
+      <div class="enem-disciplinas" id="enem-disciplinas">
+        <button class="chip-select" disabled>Selecione o ano primeiro</button>
+      </div>
+      <button class="btn primary btn-lg" id="btn-iniciar-enem" onclick="iniciarEnem()" disabled>Começar simulado <i class="bi bi-play-fill"></i></button>
+      <p class="enem-dica"><i class="bi bi-info-circle"></i> Você responderá até 10 questões por simulado. Questões já acertadas não dão XP novamente.</p>
+    </div>`;
+}
+
+/**
+ * Seleciona o ano da prova no setup e carrega as disciplinas disponíveis.
+ * Cada disciplina é um objeto {value, label} retornado pela API.
+ * @param {number} ano - Ano da prova (ex: 2023)
+ */
+function escolherAnoEnem(ano) {
+  enemState.ano = ano;
+  enemState.disciplina = null;
+
+  const prova = enemState.provas.find((p) => p.year === ano);
+  const disciplinas = (prova && prova.disciplines) || [];
+
+  // Marca o chip selecionado
+  document.querySelectorAll("#enem-anos .chip-select").forEach((c) => {
+    c.classList.toggle("selecionado", parseInt(c.textContent.replace(/\D/g, ""), 10) === ano);
+  });
+
+  // Renderiza as disciplinas da prova escolhida
+  const cont = document.getElementById("enem-disciplinas");
+  cont.innerHTML = disciplinas.length
+    ? disciplinas
+        .map((d) => {
+          const val = d.value || String(d);
+          const lbl = d.label || val;
+          return `<button class="chip-select" onclick="escolherDisciplinaEnem('${escapeHtml(val).replace(/'/g, "&#39;")}')">${escapeHtml(lbl)}</button>`;
+        })
+        .join("")
+    : '<button class="chip-select" disabled>Todas as disciplinas</button>';
+
+  atualizarBotaoIniciar();
+}
+
+/**
+ * Seleciona a disciplina no setup e habilita o botão de iniciar.
+ * @param {string} valor - Value/slug da disciplina (ex: "matematica")
+ */
+function escolherDisciplinaEnem(valor) {
+  enemState.disciplina = valor;
+  document.querySelectorAll("#enem-disciplinas .chip-select").forEach((c) => {
+    c.classList.toggle("selecionado", c.getAttribute("onclick").includes(`'${valor}'`));
+  });
+  atualizarBotaoIniciar();
+}
+
+/** Habilita/desabilita o botão de iniciar com base nas seleções */
+function atualizarBotaoIniciar() {
+  const botao = document.getElementById("btn-iniciar-enem");
+  if (botao) botao.disabled = !enemState.ano || !enemState.disciplina;
+}
+
+/**
+ * Inicia o simulado: busca as questões da prova selecionada na API,
+ * embaralha e separa um lote de até 10 questões.
+ */
+async function iniciarEnem() {
+  if (!enemState.ano || !enemState.disciplina) return;
+  const el = document.getElementById("page-content");
+  el.innerHTML = `<h1>Vestibular</h1><p class="subtitulo">Carregando questões...</p>${loaderHTML()}`;
+
+  const query = new URLSearchParams({ limit: 200, disciplina: enemState.disciplina }).toString();
+  const dados = await apiFetch(`/enem/provas/${enemState.ano}/questoes/?${query}`);
+
+  enemState.questoes = (dados && dados.questions) || [];
+  if (!enemState.questoes.length) {
+    el.innerHTML = `
+      <h1>Vestibular</h1>
+      <p class="subtitulo">Não encontramos questões para essa combinação.</p>
+      <button class="btn" onclick="carregarSetupEnem()">Voltar ao setup</button>`;
+    return;
+  }
+
+  // Lote embaralhado de até 10 questões
+  enemState.atuais = embaralhar(enemState.questoes).slice(0, 10);
+  enemState.atual = 0;
+  enemState.selecionada = null;
+  enemState.respondido = false;
+  enemState.resultado = null;
+  enemState.acertos = 0;
+  enemState.erros = 0;
+
+  renderEnemQuestao();
+}
+
+/**
+ * Renderiza a questão atual do treino do ENEM.
+ * Mostra o contexto (com imagens), as alternativas e o resultado após responder.
+ */
+function renderEnemQuestao() {
+  const el = document.getElementById("page-content");
+  const q = enemState.atuais[enemState.atual];
+  const total = enemState.atuais.length;
+  const res = enemState.resultado;
+
+  const altCls = (letra) => {
+    if (!enemState.respondido) return enemState.selecionada === letra ? "selecionada" : "";
+    if (letra === res.alternativa_correta) return "correta";
+    if (letra === enemState.selecionada && !res.acertou) return "errada";
+    return "";
+  };
+
+  const textoAlternativas = (alternativas) =>
+    alternativas
+      .map(
+        (a) => `<button class="alternativa enem-alt ${altCls(a.letter)}"
+           ${enemState.respondido ? "disabled" : ""} onclick="selecionarEnemAlternativa('${a.letter}')">
+           <span class="enem-letra">${a.letter}</span>
+           <span class="enem-texto">${escapeHtml(a.text)}</span>
+         </button>`
+      )
+      .join("");
+
+  const resultadoHtml = res
+    ? `<div class="resultado ${res.acertou ? "correto" : "errado"}">
+        <h3>${res.acertou ? "<i class='bi bi-check-lg'></i> Resposta correta!" : "<i class='bi bi-x-lg'></i> Resposta incorreta"}</h3>
+        ${res.ja_respondida ? "<p>Você já tinha respondido esta questão — sem XP desta vez.</p>" : ""}
+        ${enemState.atual < total - 1
+          ? `<button class="proxima" onclick="proximaEnemQuestao()">Próxima questão <i class="bi bi-arrow-right"></i></button>`
+          : `<button class="proxima" onclick="finalizarEnem()">Ver resultado <i class="bi bi-arrow-right"></i></button>`}
+      </div>
+      ${res.desbloqueadas && res.desbloqueadas.length ? `<div class="novas-conquistas">
+        <h3><i class="bi bi-trophy"></i> Conquistas desbloqueadas!</h3>
+        ${res.desbloqueadas.map((c) => `<p>${escapeHtml(c.nome)} (+${c.xp_recompensa} XP)</p>`).join("")}
+      </div>` : ""}`
+    : "";
+
+  // Estado dos erros/acertos para leitura na tela final
+  enemState.acertos = enemState.acertos || 0;
+  enemState.erros = enemState.erros || 0;
+
+  el.innerHTML = `
+    <div class="topo-exercicio">
+      <div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <h1 style="margin:0">Vestibular</h1>
+          <span class="enem-badge-ano"><i class="bi bi-mortarboard"></i> ENEM ${enemState.ano}</span>
+        </div>
+        <p class="subtitulo">Questão ${enemState.atual + 1} de ${total}</p>
+      </div>
+      <div class="status">
+        <span class="dificuldade">${escapeHtml(enemState.disciplina)}</span>
+        <span class="xp"><i class="bi bi-star"></i> ${enemState.acertos * 10}</span>
+      </div>
+    </div>
+    <div class="barra"><div class="barra-fill" style="width:${((enemState.atual + 1) / total) * 100}%"></div></div>
+    <div class="questao-card">
+      <div class="enem-badge-ano" style="margin-bottom:14px"><i class="bi bi-question-lg"></i> Questão ${q.index}</div>
+      <div class="enunciado">${enunciadoEnemHtml(q)}</div>
+      ${q.alternativesIntroduction ? `<p class="enem-intro">${escapeHtml(q.alternativesIntroduction)}</p>` : ""}
+      <div class="alternativas enem-alt-group">
+        ${textoAlternativas(q.alternatives || [])}
+      </div>
+      ${enemState.respondido ? resultadoHtml : '<button class="responder" onclick="responderEnemQuestao()">Responder</button>'}
+    </div>`;
+}
+
+/** Seleciona uma alternativa do ENEM (apenas visual, antes de enviar) */
+function selecionarEnemAlternativa(letra) {
+  if (enemState.respondido) return;
+  enemState.selecionada = letra;
+  renderEnemQuestao();
+}
+
+/**
+ * Envia a resposta da questão atual para o backend, que verifica a questão
+ * na API do ENEM e distribui XP (10 por acerto — apenas na primeira vez).
+ */
+async function responderEnemQuestao() {
+  if (!enemState.selecionada) return;
+  const q = enemState.atuais[enemState.atual];
+
+  const data = await apiFetch("/enem/responder/", {
+    method: "POST",
+    body: JSON.stringify({
+      ano: enemState.ano,
+      indice: q.index,
+      alternativa: enemState.selecionada,
+    }),
+  });
+
+  enemState.respondido = true;
+  enemState.resultado = data;
+  if (data && data.acertou && !data.ja_respondida) enemState.acertos++;
+  if (data && !data.acertou) enemState.erros++;
+  renderEnemQuestao();
+}
+
+/** Avança para a próxima questão do lote */
+function proximaEnemQuestao() {
+  enemState.atual++;
+  enemState.selecionada = null;
+  enemState.respondido = false;
+  enemState.resultado = null;
+  renderEnemQuestao();
+}
+
+/** Finaliza o simulado e mostra o resumo (reutiliza estilo de resultado-final) */
+function finalizarEnem() {
+  const el = document.getElementById("page-content");
+  const total = enemState.atuais.length;
+  el.innerHTML = `
+    <div class="resultado-final">
+      <h1>Simulado concluído</h1>
+      <div class="resultado-xp"><i class="bi bi-mortarboard"></i> ENEM ${enemState.ano} · ${escapeHtml(enemState.disciplina)}</div>
+      <h2>${enemState.acertos}/${total}</h2>
+      <div class="resultado-resumo">
+        <span><i class="bi bi-check-circle"></i> ${enemState.acertos} acertos</span>
+        <span><i class="bi bi-x-circle"></i> ${enemState.erros} erros</span>
+        <span><i class="bi bi-star"></i> ${enemState.acertos * 10} XP ganhos</span>
+      </div>
+      <button class="proxima" onclick="carregarSetupEnem()">Fazer outro simulado <i class="bi bi-arrow-repeat"></i></button>
+    </div>`;
+}
+
+// =============================================================================
 // CONQUISTAS (BADGES / INSÍGNIAS)
 // =============================================================================
 
@@ -889,7 +1464,7 @@ async function loadConquistas() {
   const desbloqueadas = lista.filter((c) => c.desbloqueada).length;
 
   el.innerHTML = `
-    <h1>Conquistas 🏆</h1>
+    <h1>Conquistas</h1>
     <p class="subtitulo">${desbloqueadas} de ${lista.length} desbloqueadas</p>
     <div class="conquistas-grade">${lista.map(conquistaCard).join("")}</div>`;
 }
@@ -940,7 +1515,7 @@ async function loadFavoritos() {
   }
 
   el.innerHTML = `
-    <h1>Favoritos ❤️</h1>
+    <h1>Favoritos</h1>
     <p class="subtitulo">Suas aulas salvas para estudar depois.</p>
     <div class="favoritos-lista">${lista.map(favoritoItem).join("")}</div>`;
 }

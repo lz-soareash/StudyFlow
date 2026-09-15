@@ -15,7 +15,6 @@ Observações:
 
 import json
 from functools import lru_cache
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 # URL base da API pública do ENEM
@@ -59,19 +58,35 @@ def listar_provas():
     """
     Retorna a lista de todas as provas do ENEM disponíveis na API.
 
+    As disciplinas são normalizadas em objetos {value, label}, pois a
+    API externa retorna um array de objetos com esses campos (ex:
+    {"value": "matematica", "label": "Matemática e suas Tecnologias"}).
+    O frontend exibe a label e usa o value para filtrar as questões.
+
     Returns:
         list de dicts com título, ano, disciplinas e línguas de cada prova
     """
-    return _requisicao_get("/exams")
+    provas = _requisicao_get("/exams")
+    for prova in provas:
+        disciplinas = prova.get("disciplines") or []
+        prova["disciplines"] = [
+            {"value": d.get("value", str(d)), "label": d.get("label", str(d))}
+            for d in disciplinas
+        ]
+    return provas
 
 
 def listar_questoes(ano, limit=None, offset=None, disciplina=None, linguagem=None):
     """
     Retorna as questões de uma prova do ENEM, com paginação e filtros opcionais.
 
+    A API externa só suporta paginar por offset e filtrar por idioma (language).
+    O filtro por disciplina é realizado localmente sobre o conjunto completo
+    de questões da prova (baixado por paginação e cacheado em memória).
+
     Args:
         ano: Ano da prova (ex: 2023)
-        limit: Quantidade máxima de questões retornadas (padrão da API: 50)
+        limit: Quantidade máxima de questões retornadas (padrão: 50)
         offset: Deslocamento para paginação (ex: 135)
         disciplina: Filtra por disciplina (ex: "matematica")
         linguagem: Filtra língua estrangeira (ex: "ingles" ou "espanhol")
@@ -79,10 +94,65 @@ def listar_questoes(ano, limit=None, offset=None, disciplina=None, linguagem=Non
     Returns:
         dict com metadados da prova ("metadata") e lista "questions"
     """
-    parametros = {"limit": limit, "offset": offset, "discipline": disciplina, "language": linguagem}
-    query = urlencode({k: v for k, v in parametros.items() if v not in (None, "")})
-    caminho = f"/exams/{ano}/questions" + (f"?{query}" if query else "")
-    return _requisicao_get(caminho)
+    questoes = _todas_questoes(ano, linguagem)
+
+    if disciplina:
+        alvo = disciplina.lower()
+        questoes = [q for q in questoes if (q.get("discipline") or "").lower() == alvo]
+
+    offset = int(offset) if offset else 0
+    limit = int(limit) if limit else 50
+    fatia = questoes[offset : offset + limit]
+
+    return {
+        "metadata": {
+            "limit": limit,
+            "offset": offset,
+            "total": len(questoes),
+            "hasMore": (offset + limit) < len(questoes),
+        },
+        "questions": fatia,
+    }
+
+
+@lru_cache(maxsize=64)
+def _todas_questoes(ano, linguagem=None):
+    """
+    Baixa e retorna todas as questões de uma prova, paginando a API externa.
+
+    A API pública limita o tamanho de cada página (50 questões por página),
+    por isso é necessário percorrer todas as páginas via offset. O resultado
+    completo é cacheado em memória.
+
+    Args:
+        ano: Ano da prova (ex: 2023)
+        linguagem: Filtra língua estrangeira (ex: "ingles")
+
+    Returns:
+        list com todas as questões da prova
+    """
+    base = f"/exams/{ano}/questions"
+    questao_por_indice = {}
+    anonimos = 0
+    offset = 0
+    while True:
+        caminho = f"{base}?limit=50&offset={offset}"
+        if linguagem:
+            caminho += f"&language={linguagem}"
+        dados = _requisicao_get(caminho)
+        pagina = dados.get("questions") or []
+        if not pagina:
+            break
+        for questao in pagina:
+            indice = questao.get("index")
+            if indice is None:
+                anonimos += 1
+                indice = f"extra-{ano}-{anonimos}"
+            questao_por_indice[indice] = questao
+        if not dados.get("metadata", {}).get("hasMore"):
+            break
+        offset += len(pagina)
+    return list(questao_por_indice.values())
 
 
 def obter_questao(ano, indice):
