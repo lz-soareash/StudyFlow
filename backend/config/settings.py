@@ -15,6 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # ==============================================================================
@@ -31,14 +32,26 @@ load_dotenv(BASE_DIR / ".env")
 # SEGURANÇA E DEPURAÇÃO
 # ==============================================================================
 
-# Chave secreta usada para criptografia (chaves de sessão, tokens, etc.)
-SECRET_KEY = os.getenv("SECRET_KEY", "studyflow-dev-secret-key-por-favor-troque")
-
-# Modo de depuração:True em desenvolvimento, False em produção
+# Modo de depuração: True em desenvolvimento, False em produção
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
 
-# Hosts permitidos: '*' permite todos (desenvolvimento), liste hosts específicos em produção
-ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "*").split(",")]
+# Chave secreta usada para criptografia (chaves de sessão, tokens, etc.)
+# Em desenvolvimento há um valor padrão; em produção NÃO há fallback.
+SECRET_KEY = os.getenv("SECRET_KEY", "studyflow-dev-secret-key-por-favor-troque")
+
+# Hosts permitidos: em desenvolvimento, "*" (qualquer host).
+# Em produção, a lista deve vir de ALLOWED_HOSTS no ambiente; sem ela o
+# projeto se recusa a iniciar (evita deixar "*" permanentemente aberto).
+_hosts_padrao = "*" if DEBUG else ""
+ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", _hosts_padrao).split(",") if h.strip()]
+
+# Garantias de produção: sem SECRET_KEY e ALLOWED_HOSTS explícitos o servidor
+# não sobe com DEBUG=False (evita configuração insegura por padrão).
+if not DEBUG:
+    if not os.getenv("SECRET_KEY"):
+        raise ImproperlyConfigured("Defina SECRET_KEY no ambiente (.env) para executar com DEBUG=False.")
+    if not os.getenv("ALLOWED_HOSTS"):
+        raise ImproperlyConfigured("Defina ALLOWED_HOSTS no ambiente (.env) para executar com DEBUG=False.")
 
 # ==============================================================================
 # APLICAÇÕES INSTALADAS
@@ -59,6 +72,7 @@ INSTALLED_APPS = [
     # Aplicações do projeto
     "apps.accounts",               # Gerenciamento de usuários e autenticação
     "apps.core",                   # Funcionalidades principais: matérias, aulas, exercícios, conquistas
+    "apps.curriculum",             # Curriculum Engine: estrutura curricular (BNCC, matrizes, currículos)
     "apps.enem",                   # Integração com a API pública de questões do ENEM
 ]
 
@@ -188,8 +202,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # CORS (Cross-Origin Resource Sharing)
 # ==============================================================================
 
-# Permite todas as origens em modo de depuração (desenvolvimento)
+# Permite todas as origens em modo de depuração (desenvolvimento).
+# Em produção defina CORS_ALLOWED_ORIGINS explicitamente (app é servido no
+# mesmo domínio pelo Django, então CORS normalmente não é necessário).
 CORS_ALLOW_ALL_ORIGINS = DEBUG
+
+CORS_ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
+]
 
 # ==============================================================================
 # DJANGO REST FRAMEWORK

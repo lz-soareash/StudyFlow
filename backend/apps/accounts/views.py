@@ -102,6 +102,12 @@ def register_view(request):
             {"detail": "Preencha nome, e-mail e uma senha de pelo menos 6 caracteres."},
             status=status.HTTP_400_BAD_REQUEST,
         )
+    # Validação básica de formato do e-mail
+    if "@" not in email or "." not in email.split("@")[-1]:
+        return Response(
+            {"detail": "Informe um e-mail válido."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     if User.objects.filter(email=email).exists():
         return Response(
             {"detail": "Já existe uma conta com esse e-mail."},

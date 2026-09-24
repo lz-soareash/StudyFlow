@@ -3,9 +3,11 @@
 <!--
   revisao.html — Página de revisões (repetição espaçada)
 
-  Mostra questões que o usuário errou anteriormente e que precisam ser revisadas.
-  Funciona como um quiz, mas sem sistema de vidas.
-  O sistema de repetição espaçada agenda automaticamente quando revisar.
+  Mostra questões pendentes de revisão e funciona como um quiz, sem vidas.
+  Algoritmo de repetição espaçada do StudyFlow:
+  - Errou: questão volta para revisão no dia seguinte
+  - Acertou: intervalo aumenta progressivamente (1º acerto: +1 dia, 2º +3 dias)
+  - 3 acertos seguidos: questão é dominada e sai da revisão
 
   Arquitetura: Shell mínimo. Conteúdo renderizado por app.js → loadRevisoes().
 -->
@@ -13,6 +15,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyFlow · Revisões</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237C3AED'/%3E%3Ctext x='32' y='44' font-family='Arial, sans-serif' font-size='36' font-weight='bold' text-anchor='middle' fill='white'%3ES%3C/text%3E%3C/svg%3E">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/styles.css" rel="stylesheet">
 </head>

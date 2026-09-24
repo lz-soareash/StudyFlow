@@ -19,7 +19,7 @@ MODELOS DE USUÁRIO (relacionados ao progresso):
 MODELOS DE GAMIFICAÇÃO:
 - Conquista: definição de uma conquista desbloqueável
 - ConquistaUsuario: registro de conquista desbloqueada por um usuário
-- Revisao: agendamento de revisão espaçada de exercícios errados
+- Revisao: agendamento de revisão espaçada de exercícios a dominar
 - Historico: log de atividades do usuário (aulas, questões, conquistas)
 """
 
@@ -285,19 +285,19 @@ class Anotacao(models.Model):
 
 class Revisao(models.Model):
     """
-    Agenda revisão espaçada para exercícios que o usuário errou.
+    Agenda revisão espaçada para exercícios ainda não dominados.
 
     Implementa o algoritmo de repetição espaçada (Spaced Repetition):
-    - Se o usuário acertar: agenda revisão para 3 dias (ou 1 se for primeira vez)
-    - Se errar: agenda revisão para amanhã
-    - Se acertar 2 vezes seguidas: remove da revisão (dominou o conteúdo)
+    - Se o usuário errar: agenda revisão para amanhã
+    - Se acertar: espaça progressivamente (1º acerto: 1 dia; 2º: 3 dias)
+    - Se acertar 3 vezes seguidas: remove da revisão (dominou o conteúdo)
 
     Attributes:
         usuario: Usuário para quem a revisão está agendada (FK)
         exercicio: Exercício que precisa de revisão (FK)
         proxima_revisao: Data em que o exercício deve ser revisado
         erros: Número total de erros nesta questão
-        acertos_seguidos: Número de acertos consecutivos (remove ao atingir 2)
+        acertos_seguidos: Número de acertos consecutivos (remove ao atingir 3)
     """
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="revisoes")
     exercicio = models.ForeignKey(Exercicio, on_delete=models.CASCADE, related_name="revisoes")

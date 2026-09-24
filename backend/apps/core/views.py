@@ -33,6 +33,7 @@ PERFIL:
 - perfil_view: dados completos do perfil (GET) e atualização de meta (PUT)
 """
 
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -113,6 +114,31 @@ def _materias_do_usuario(user):
     return queryset
 
 
+def _feitas_por_materia(user, materias):
+    """
+    Conta as aulas concluídas do usuário por matéria em uma única consulta.
+
+    Usado para calcular o progresso de várias matérias sem N+1 queries.
+
+    Args:
+        user: Usuário logado
+        materias: Iterável de Materia
+
+    Returns:
+        dict {materia_id: total de aulas concluídas}
+    """
+    ids = [m.id for m in materias]
+    if not ids:
+        return {}
+    resultado = (
+        AulaConcluida.objects
+        .filter(usuario=user, aula__materia_id__in=ids)
+        .values("aula__materia_id")
+        .annotate(total=Count("id"))
+    )
+    return {r["aula__materia_id"]: r["total"] for r in resultado}
+
+
 # ==============================================================================
 # DASHBOARD
 # ==============================================================================
@@ -136,6 +162,8 @@ def dashboard_view(request):
     historico = list(Historico.objects.filter(usuario=user).order_by("data"))
     info = nivel_info(user.xp)
     revisoes_pendentes = len(questoes_para_revisao(user))
+    materias = list(_materias_do_usuario(user)[:6])
+    feitas = _feitas_por_materia(user, materias)
 
     return Response({
         "usuario": {
@@ -145,10 +173,10 @@ def dashboard_view(request):
             "nivel_info": info,
             "streak": calcular_streak(historico),
             "xp_hoje": xp_hoje(historico),
-            "precisao": calcular_precisao(user.tentativas.all()),
+            "precisao": calcular_precisao(user.tentativas.all())["precisao"],
             "aulas_concluidas": user.aulas_concluidas.count(),
         },
-        "materias": [serializer_materia(m, user) for m in _materias_do_usuario(user)[:6]],
+        "materias": [serializer_materia(m, user, feitas=feitas.get(m.id)) for m in materias],
         "revisoes_pendentes": revisoes_pendentes,
         "conquistas_recentes": [c for c in _lista_conquistas(user) if c["desbloqueada"]][:3],
     })
@@ -167,9 +195,12 @@ def materias_view(request):
     Returns:
         200: Lista de matérias com dados básicos e progresso do usuário
     """
+    user = request.user
+    materias = list(_materias_do_usuario(user))
+    feitas = _feitas_por_materia(user, materias)
     return Response([
-        serializer_materia(m, request.user)
-        for m in _materias_do_usuario(request.user)
+        serializer_materia(m, user, feitas=feitas.get(m.id))
+        for m in materias
     ])
 
 
@@ -265,8 +296,13 @@ def aula_concluir_view(request, aula_id):
     if AulaConcluida.objects.filter(usuario=user, aula=aula).exists():
         return Response({"ja_concluida": True, "xp_ganho": 0, "desbloqueadas": []})
 
-    # Registra a conclusão e distribui XP
-    AulaConcluida.objects.create(usuario=user, aula=aula)
+    # Registra a conclusão de forma idempotente (evita XP duplicado em
+    # caso de refresh ou clique duplo — a constraint unique_together garante
+    # a consistência e o get_or_create evita 500 em corridas concorrentes)
+    _, criado = AulaConcluida.objects.get_or_create(usuario=user, aula=aula)
+    if not criado:
+        return Response({"ja_concluida": True, "xp_ganho": 0, "desbloqueadas": []})
+
     desbloqueadas = processar_ganho_xp(
         user,
         aula.xp_recompensa,
@@ -362,7 +398,8 @@ def exercicios_view(request):
     user = request.user
     aula_id = request.query_params.get("aula")
     materia_id = request.query_params.get("materia")
-    queryset = user.tentativas.values_list("exercicio_id", flat=True)
+    # Conjunto de IDs já respondidos (uma única consulta em vez de N por exercício)
+    respondidos = set(user.tentativas.values_list("exercicio_id", flat=True))
     exercicios = []
     for e in _exercicios_do_banco():
         if aula_id and str(e.aula_id) != str(aula_id):
@@ -370,7 +407,7 @@ def exercicios_view(request):
         if materia_id and str(e.materia_id) != str(materia_id):
             continue
         item = serializer_exercicio(e)
-        item["respondido_antes"] = e.id in queryset
+        item["respondido_antes"] = e.id in respondidos
         exercicios.append(item)
     return Response(exercicios)
 
@@ -542,27 +579,68 @@ def perfil_view(request):
         - Últimas 50 entradas do histórico
         - Estatísticas (aulas concluídas, favoritos, anotações, precisão)
 
-    PUT: Atualiza a meta diária de XP do usuário.
-        Body: {meta_diaria_xp: int} (deve ser > 0)
+    PUT: Atualiza campos do perfil.
+        Body: {meta_diaria_xp: int} — meta diária de XP (> 0)
+        Body: {curriculum_id: int} — vincula um currículo ao usuário
+        Body: {etapa_academica_id: int|null} — vincula uma etapa ao usuário
 
     Returns:
         200: Dados do perfil
     """
     user = request.user
 
-    # PUT: atualiza a meta diária de XP
+    # PUT: atualiza campos do perfil
     if request.method == "PUT":
-        try:
-            meta = int(request.data.get("meta_diaria_xp"))
-        except (TypeError, ValueError):
-            meta = 0
-        if meta > 0:
-            user.meta_diaria_xp = meta
-            user.save(update_fields=["meta_diaria_xp"])
+        meta = request.data.get("meta_diaria_xp")
+        if meta is not None:
+            try:
+                meta = int(meta)
+            except (TypeError, ValueError):
+                meta = 0
+            if meta > 0:
+                user.meta_diaria_xp = meta
+                user.save(update_fields=["meta_diaria_xp"])
+
+        curriculum_id = request.data.get("curriculum_id")
+        if curriculum_id is not None:
+            from apps.curriculum.models import AcademicStage, Curriculum
+
+            try:
+                user.curriculum = Curriculum.objects.get(id=int(curriculum_id))
+                user.save(update_fields=["curriculum"])
+            except (Curriculum.DoesNotExist, TypeError, ValueError):
+                pass
+
+        etapa_id = request.data.get("etapa_academica_id")
+        if etapa_id is not None:
+            from apps.curriculum.models import AcademicStage
+
+            if etapa_id == "" or etapa_id is None:
+                user.etapa_academica = None
+                user.save(update_fields=["etapa_academica"])
+            else:
+                try:
+                    user.etapa_academica = AcademicStage.objects.get(id=int(etapa_id))
+                    user.save(update_fields=["etapa_academica"])
+                except (AcademicStage.DoesNotExist, TypeError, ValueError):
+                    pass
+
+    # Serializa dados do currículo vinculado
+    curriculo = None
+    etapa = None
+    if user.curriculum:
+        from apps.curriculum.serializers import serializer_curriculo, serializer_etapa_academica
+
+        curriculo = serializer_curriculo(user.curriculum)
+    if user.etapa_academica:
+        from apps.curriculum.serializers import serializer_etapa_academica
+
+        etapa = serializer_etapa_academica(user.etapa_academica)
 
     # Prepara os dados para a resposta
     historico = list(Historico.objects.filter(usuario=user).order_by("-data"))
-    materias = [serializer_materia(m, user) for m in _materias_do_usuario(user)]
+    materias = list(_materias_do_usuario(user))
+    feitas = _feitas_por_materia(user, materias)
     conquistas = _lista_conquistas(user)
 
     return Response({
@@ -576,9 +654,11 @@ def perfil_view(request):
             "nivel_info": nivel_info(user.xp),
             "streak": calcular_streak(historico),
             "xp_hoje": xp_hoje(historico),
-            "precisao": calcular_precisao(user.tentativas.all()),
+            "precisao": calcular_precisao(user.tentativas.all())["precisao"],
+            "curriculo": curriculo,
+            "etapa_academica": etapa,
         },
-        "materias": materias,
+        "materias": [serializer_materia(m, user, feitas=feitas.get(m.id)) for m in materias],
         "aulas_concluidas": user.aulas_concluidas.count(),
         "favoritos": user.favoritos.count(),
         "anotacoes": user.anotacoes.count(),

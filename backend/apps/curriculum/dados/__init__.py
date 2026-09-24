@@ -1,0 +1,1 @@
+"""Dados curados de currículos - Curriculum Engine (StudyFlow)."""

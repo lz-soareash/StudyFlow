@@ -187,17 +187,25 @@ def enem_responder_view(request):
     disciplina = questao.get("discipline") or ""
 
     # ---- Registra a tentativa (cada questão conta apenas uma vez) ----
-    tentativa, criada = TentativaEnem.objects.get_or_create(
-        usuario=user,
-        ano=ano,
-        indice=indice,
-        defaults={
-            "disciplina": disciplina,
-            "alternativa": alternativa,
-            "acertou": acertou,
-            "xp_ganho": XP_POR_QUESTAO_ENEM if acertou else 0,
-        },
-    )
+    # Em corrida (dois cliques simultâneos), o get_or_create pode levantar
+    # IntegrityError na segunda chamada; tratamos como "já respondida".
+    from django.db import IntegrityError
+
+    try:
+        tentativa, criada = TentativaEnem.objects.get_or_create(
+            usuario=user,
+            ano=ano,
+            indice=indice,
+            defaults={
+                "disciplina": disciplina,
+                "alternativa": alternativa,
+                "acertou": acertou,
+                "xp_ganho": XP_POR_QUESTAO_ENEM if acertou else 0,
+            },
+        )
+    except IntegrityError:
+        tentativa = TentativaEnem.objects.get(usuario=user, ano=ano, indice=indice)
+        criada = False
 
     ja_respondida = not criada
     xp_efetivo = 0

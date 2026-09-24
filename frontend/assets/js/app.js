@@ -39,6 +39,7 @@ const NAV_ITENS = [
   ["revisoes", "Revisões", "revisao.html", "bi-arrow-repeat"],
   ["conquistas", "Conquistas", "conquistas.html", "bi-trophy"],
   ["favoritos", "Favoritos", "favoritos.html", "bi-heart"],
+  ["curriculo", "Currículo", "curriculo.html", "bi-diagram-3"],
   ["perfil", "Perfil", "perfil.html", "bi-person"],
 ];
 
@@ -100,12 +101,13 @@ function itemAtivo() {
   const map = {
     "dashboard.html": "dashboard",
     "materias.html": "materias",
-    "materia.html": "materias",    // Detalhe usa mesma chave da listagem
+    "materia.html": "materias",
     "exercicios.html": "exercicios",
     "enem.html": "enem",
     "revisao.html": "revisoes",
     "conquistas.html": "conquistas",
     "favoritos.html": "favoritos",
+    "curriculo.html": "curriculo",
     "perfil.html": "perfil",
   };
   return map[p] || null;
@@ -128,6 +130,21 @@ function saudacao() {
  */
 function loaderHTML() {
   return `<div class="loader"><div class="spinner"></div></div>`;
+}
+
+/**
+ * Gera o HTML de um estado de erro com botão de tentar de novo
+ * @param {string} mensagem - Texto explicativo do erro
+ * @param {string} refazer - Expressão JS do botão "Tentar de novo" (ex: "loadMaterias()")
+ * @returns {string} HTML do estado de erro
+ */
+function erroPaginaHTML(mensagem, refazer) {
+  return `<div class="revisao-vazio">
+    <i class="bi bi-exclamation-triangle"></i>
+    <h1>Algo deu errado</h1>
+    <p>${escapeHtml(mensagem)}</p>
+    <button class="btn" onclick="${refazer}">Tentar de novo</button>
+  </div>`;
 }
 
 // =============================================================================
@@ -155,7 +172,8 @@ function sidebarHTML() {
   return `
     <aside class="sidebar">
       <div class="sidebar-logo">
-        <div class="logo-box"><i class="bi bi-book-open"></i></div>
+        <!-- Logo oficial em assets/img/studyflow-logo.png (o monograma "S" é o fallback) -->
+        <div class="logo-box"><img class="logo-img" src="assets/img/studyflow-logo.png" alt="StudyFlow" onerror="this.remove()"><span class="logo-mono" aria-hidden="true">S</span></div>
         <div class="logo-text">StudyFlow<small>estude +</small></div>
       </div>
       <nav>
@@ -289,7 +307,13 @@ function cardMateria(m) {
 async function loadDashboard() {
   await layout();
   const el = document.getElementById("page-content");
-  if (!navData) return;
+  if (!navData) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar seus dados. Verifique sua conexão.",
+      "loadDashboard()",
+    );
+    return;
+  }
 
   const u = navData.usuario;
   const ni = u.nivel_info;
@@ -369,8 +393,16 @@ async function loadMaterias() {
     <h1>Matérias</h1>
     <p class="subtitulo">Escolha uma matéria para continuar seus estudos.</p>
     <div class="materias-grid" id="grid">${loaderHTML()}</div>`;
-  const materias = await apiFetch("/materias/");
-  document.getElementById("grid").innerHTML = materias.map(materiaCard).join("");
+  try {
+    const materias = await apiFetch("/materias/");
+    document.getElementById("grid").innerHTML = materias.map(materiaCard).join("");
+  } catch (e) {
+    document.getElementById("grid").innerHTML =
+      `<div class="col-span-3">${erroPaginaHTML(
+        "Não foi possível carregar as matérias. Verifique sua conexão.",
+        "loadMaterias()",
+      )}</div>`;
+  }
 }
 
 // =============================================================================
@@ -414,7 +446,20 @@ async function loadMateria() {
     return;
   }
 
-  const m = await apiFetch(`/materias/${id}/`);
+  try {
+    const m = await apiFetch(`/materias/${id}/`);
+    renderMateria(m);
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      (e && e.detail) || "Não foi possível carregar esta matéria.",
+      "loadMateria()",
+    );
+  }
+}
+
+/** Renderiza o conteúdo da página de detalhe de uma matéria */
+function renderMateria(m) {
+  const el = document.getElementById("page-content");
   const concluidas = m.aulas.filter((a) => a.concluida).length;
 
   el.innerHTML = `
@@ -457,6 +502,7 @@ async function loadAula() {
 
   try {
     aulaState = await apiFetch(`/aulas/${id}/`);
+    aulaState.concluindo = false;
   } catch (e) {
     el.innerHTML = `<div class="revisao-vazio">
       <i class="bi bi-lock"></i>
@@ -535,7 +581,18 @@ function renderAula() {
  * @param {string} texto - Texto a ser exibido
  */
 function mostrarMensagem(tipo, texto) {
-  const box = document.getElementById("mensagens");
+  // O container #mensagens só existe na página de aula; nas outras páginas
+  // criamos um contêiner temporário no topo do conteúdo.
+  let box = document.getElementById("mensagens");
+  if (!box) {
+    const el = document.getElementById("page-content");
+    if (!el) return;
+    const div = document.createElement("div");
+    div.className = "mensagens";
+    div.id = "mensagens";
+    el.prepend(div);
+    box = div;
+  }
   box.innerHTML = `<div class="mensagem ${tipo}">${texto}</div>`;
   setTimeout(() => (box.innerHTML = ""), 3500);
 }
@@ -545,16 +602,23 @@ function mostrarMensagem(tipo, texto) {
  * Envia requisição POST para a API e atualiza o estado
  */
 async function toggleFavorito() {
-  const data = await apiFetch(`/aulas/${aulaState.id}/favoritar/`, { method: "POST" });
-  aulaState.favoritada = data.favoritada;
-  renderAula();
+  try {
+    const data = await apiFetch(`/aulas/${aulaState.id}/favoritar/`, { method: "POST" });
+    aulaState.favoritada = data.favoritada;
+    renderAula();
+  } catch (e) {
+    mostrarMensagem("erro", (e && e.detail) || "Não foi possível atualizar os favoritos.");
+  }
 }
 
 /**
  * Marca a aula atual como concluída
  * Envia requisição POST e exibe mensagem com XP ganho
+ * O guard `concluindo` evita que cliques duplos gerem requisições repetidas
  */
 async function concluirAula() {
+  if (aulaState.concluindo) return;
+  aulaState.concluindo = true;
   try {
     const data = await apiFetch(`/aulas/${aulaState.id}/concluir/`, { method: "POST" });
     if (data.ja_concluida) {
@@ -567,6 +631,8 @@ async function concluirAula() {
     renderAula();
   } catch (e) {
     mostrarMensagem("erro", (e && e.detail) || "Não foi possível concluir esta aula.");
+  } finally {
+    aulaState.concluindo = false;
   }
 }
 
@@ -575,12 +641,16 @@ async function concluirAula() {
  * Envia o texto do textarea para a API
  */
 async function salvarAnotacao() {
-  const texto = document.getElementById("anotacao").value;
-  await apiFetch(`/aulas/${aulaState.id}/anotacao/`, {
-    method: "POST",
-    body: JSON.stringify({ texto }),
-  });
-  mostrarMensagem("sucesso", "Anotação salva!");
+  try {
+    const texto = document.getElementById("anotacao").value;
+    await apiFetch(`/aulas/${aulaState.id}/anotacao/`, {
+      method: "POST",
+      body: JSON.stringify({ texto }),
+    });
+    mostrarMensagem("sucesso", "Anotação salva!");
+  } catch (e) {
+    mostrarMensagem("erro", (e && e.detail) || "Não foi possível salvar a anotação.");
+  }
 }
 
 // =============================================================================
@@ -602,6 +672,7 @@ const exState = {
   respondido: false,  // Se já respondeu a questão atual
   resultado: null,    // Resultado da última resposta da API
   desbloqueadas: [],  // Conquistas desbloqueadas nesta sessão
+  enviando: false,    // Se há uma resposta em andamento (anti duplo-clique)
   fim: false,         // Se chegou ao fim dos exercícios
 };
 
@@ -639,8 +710,16 @@ async function loadExercicios() {
     <div class="section-title"><h2>Escolha uma matéria</h2></div>
     <div class="materias-grid" id="grid">${loaderHTML()}</div>`;
 
-  const materias = await apiFetch(`/materias/`);
-  document.getElementById("grid").innerHTML = materias.map(exercicioMateriaCard).join("");
+  try {
+    const materias = await apiFetch(`/materias/`);
+    document.getElementById("grid").innerHTML = materias.map(exercicioMateriaCard).join("");
+  } catch (e) {
+    document.getElementById("grid").innerHTML =
+      `<div class="col-span-full">${erroPaginaHTML(
+        "Não foi possível carregar as matérias. Verifique sua conexão.",
+        "loadExercicios()",
+      )}</div>`;
+  }
 }
 
 /**
@@ -687,7 +766,20 @@ async function renderAulaPicker(materiaId) {
     <p class="subtitulo">Carregando as aulas da matéria...</p>
     <div class="materias-grid" id="grid">${loaderHTML()}</div>`;
 
-  const m = await apiFetch(`/materias/${materiaId}/`);
+  try {
+    const m = await apiFetch(`/materias/${materiaId}/`);
+    renderAulaPickerConteudo(m);
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar as aulas desta matéria.",
+      `renderAulaPicker(${materiaId})`,
+    );
+  }
+}
+
+/** Renderiza o conteúdo do seletor de aulas de uma matéria */
+function renderAulaPickerConteudo(m) {
+  const el = document.getElementById("page-content");
 
   if (m.exercicios === 0) {
     el.innerHTML = `<div class="revisao-vazio">
@@ -732,7 +824,17 @@ async function iniciarQuizExercicios({ aula, materia } = {}) {
   if (aula) params.set("aula", aula);
   if (materia) params.set("materia", materia);
   const query = params.toString() ? `?${params}` : "";
-  const lista = await apiFetch(`/exercicios/${query}`);
+
+  let lista;
+  try {
+    lista = await apiFetch(`/exercicios/${query}`);
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar as questões. Verifique sua conexão e tente novamente.",
+      `iniciarQuizExercicios({ ${aula ? `aula: ${aula}` : `materia: ${materia}`} })`,
+    );
+    return;
+  }
 
   if (!lista.length) {
     el.innerHTML = `
@@ -754,6 +856,7 @@ async function iniciarQuizExercicios({ aula, materia } = {}) {
     respondido: false,
     resultado: null,
     desbloqueadas: [],
+    enviando: false,
     fim: false,
   });
   renderQuestao();
@@ -843,30 +946,39 @@ function selecionarAlternativa(i) {
  * Se o usuário errou, perde 1 vida
  */
 async function responderQuestao() {
-  if (exState.selecionada === null) return;
+  if (exState.selecionada === null || exState.enviando) return;
   const q = exState.lista[exState.atual];
+  exState.enviando = true;
+  let erroMsg = null;
 
-  const data = await apiFetch(`/exercicios/${q.id}/responder/`, {
-    method: "POST",
-    body: JSON.stringify({ alternativa_index: exState.selecionada }),
-  });
+  try {
+    const data = await apiFetch(`/exercicios/${q.id}/responder/`, {
+      method: "POST",
+      body: JSON.stringify({ alternativa_index: exState.selecionada }),
+    });
 
-  exState.respondido = true;
-  exState.resultado = data;
+    exState.respondido = true;
+    exState.resultado = data;
 
-  if (data.acertou) {
-    exState.acertos++;
-    exState.xp += data.xp_ganho;
-  } else {
-    exState.erros++;
-    exState.vidas--;
+    if (data.acertou) {
+      exState.acertos++;
+      exState.xp += data.xp_ganho;
+    } else {
+      exState.erros++;
+      exState.vidas--;
+    }
+
+    // Registra conquistas desbloqueadas
+    if (data.desbloqueadas && data.desbloqueadas.length) {
+      exState.desbloqueadas.push(...data.desbloqueadas);
+    }
+  } catch (e) {
+    erroMsg = (e && e.detail) || "Não foi possível enviar a resposta. Tente novamente.";
+  } finally {
+    exState.enviando = false;
+    renderQuestao();
+    if (erroMsg) mostrarMensagem("erro", erroMsg);
   }
-
-  // Registra conquistas desbloqueadas
-  if (data.desbloqueadas && data.desbloqueadas.length) {
-    exState.desbloqueadas.push(...data.desbloqueadas);
-  }
-  renderQuestao();
 }
 
 /**
@@ -930,6 +1042,7 @@ const revState = {
   respondido: false,
   resultado: null,
   desbloqueadas: [],
+  enviando: false,
   fim: false,
 };
 
@@ -940,14 +1053,24 @@ const revState = {
 async function loadRevisoes() {
   await layout();
   const el = document.getElementById("page-content");
-  const lista = await apiFetch("/revisoes/");
+
+  let lista;
+  try {
+    lista = await apiFetch("/revisoes/");
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar suas revisões. Verifique sua conexão.",
+      "loadRevisoes()",
+    );
+    return;
+  }
 
   if (!lista.length) {
     el.innerHTML = `
       <div class="revisao-vazio">
         <i class="bi bi-arrow-repeat"></i>
         <h1>Revisões 🧠</h1>
-        <p>Nenhuma revisão pendente hoje. As questões que você errar serão agendadas para revisão.</p>
+        <p>Nenhuma revisão pendente hoje. Questões erradas voltam amanhã e, conforme você acerta, o intervalo de revisão aumenta até você dominar o conteúdo.</p>
         <a class="btn" href="materias.html">Ir para as matérias</a>
       </div>`;
     return;
@@ -960,6 +1083,7 @@ async function loadRevisoes() {
     respondido: false,
     resultado: null,
     desbloqueadas: [],
+    enviando: false,
     fim: false,
   });
   renderRevisao();
@@ -1033,20 +1157,29 @@ function selecionarRevisao(i) {
 
 /** Envia a resposta da revisão para a API e atualiza estado */
 async function responderRevisao() {
-  if (revState.selecionada === null) return;
+  if (revState.selecionada === null || revState.enviando) return;
   const q = revState.lista[revState.atual];
+  revState.enviando = true;
+  let erroMsg = null;
 
-  const data = await apiFetch(`/exercicios/${q.id}/responder/`, {
-    method: "POST",
-    body: JSON.stringify({ alternativa_index: revState.selecionada }),
-  });
+  try {
+    const data = await apiFetch(`/exercicios/${q.id}/responder/`, {
+      method: "POST",
+      body: JSON.stringify({ alternativa_index: revState.selecionada }),
+    });
 
-  revState.respondido = true;
-  revState.resultado = data;
-  if (data.desbloqueadas && data.desbloqueadas.length) {
-    revState.desbloqueadas.push(...data.desbloqueadas);
+    revState.respondido = true;
+    revState.resultado = data;
+    if (data.desbloqueadas && data.desbloqueadas.length) {
+      revState.desbloqueadas.push(...data.desbloqueadas);
+    }
+  } catch (e) {
+    erroMsg = (e && e.detail) || "Não foi possível enviar a resposta. Tente novamente.";
+  } finally {
+    revState.enviando = false;
+    renderRevisao();
+    if (erroMsg) mostrarMensagem("erro", erroMsg);
   }
-  renderRevisao();
 }
 
 /** Avança para a próxima questão de revisão */
@@ -1099,6 +1232,7 @@ const enemState = {
   resultado: null,     // Dados retornados pelo backend
   acertos: 0,
   erros: 0,
+  enviando: false,     // Se há uma resposta em andamento (anti duplo-clique)
 };
 
 /**
@@ -1279,15 +1413,23 @@ async function iniciarEnem() {
   const el = document.getElementById("page-content");
   el.innerHTML = `<h1>Vestibular</h1><p class="subtitulo">Carregando questões...</p>${loaderHTML()}`;
 
-  const query = new URLSearchParams({ limit: 200, disciplina: enemState.disciplina }).toString();
-  const dados = await apiFetch(`/enem/provas/${enemState.ano}/questoes/?${query}`);
+  try {
+    const query = new URLSearchParams({ limit: 200, disciplina: enemState.disciplina }).toString();
+    const dados = await apiFetch(`/enem/provas/${enemState.ano}/questoes/?${query}`);
 
-  enemState.questoes = (dados && dados.questions) || [];
-  if (!enemState.questoes.length) {
-    el.innerHTML = `
-      <h1>Vestibular</h1>
-      <p class="subtitulo">Não encontramos questões para essa combinação.</p>
-      <button class="btn" onclick="carregarSetupEnem()">Voltar ao setup</button>`;
+    enemState.questoes = (dados && dados.questions) || [];
+    if (!enemState.questoes.length) {
+      el.innerHTML = `
+        <h1>Vestibular</h1>
+        <p class="subtitulo">Não encontramos questões para essa combinação.</p>
+        <button class="btn" onclick="carregarSetupEnem()">Voltar ao setup</button>`;
+      return;
+    }
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar as questões. Verifique se a API do ENEM está disponível.",
+      "iniciarEnem()",
+    );
     return;
   }
 
@@ -1299,6 +1441,7 @@ async function iniciarEnem() {
   enemState.resultado = null;
   enemState.acertos = 0;
   enemState.erros = 0;
+  enemState.enviando = false;
 
   renderEnemQuestao();
 }
@@ -1387,23 +1530,30 @@ function selecionarEnemAlternativa(letra) {
  * na API do ENEM e distribui XP (10 por acerto — apenas na primeira vez).
  */
 async function responderEnemQuestao() {
-  if (!enemState.selecionada) return;
+  if (!enemState.selecionada || enemState.enviando) return;
   const q = enemState.atuais[enemState.atual];
+  enemState.enviando = true;
 
-  const data = await apiFetch("/enem/responder/", {
-    method: "POST",
-    body: JSON.stringify({
-      ano: enemState.ano,
-      indice: q.index,
-      alternativa: enemState.selecionada,
-    }),
-  });
+  try {
+    const data = await apiFetch("/enem/responder/", {
+      method: "POST",
+      body: JSON.stringify({
+        ano: enemState.ano,
+        indice: q.index,
+        alternativa: enemState.selecionada,
+      }),
+    });
 
-  enemState.respondido = true;
-  enemState.resultado = data;
-  if (data && data.acertou && !data.ja_respondida) enemState.acertos++;
-  if (data && !data.acertou) enemState.erros++;
-  renderEnemQuestao();
+    enemState.respondido = true;
+    enemState.resultado = data;
+    if (data && data.acertou && !data.ja_respondida) enemState.acertos++;
+    if (data && !data.acertou) enemState.erros++;
+    renderEnemQuestao();
+  } catch (e) {
+    mostrarMensagem("erro", (e && e.detail) || (e && e.erro) || "Não foi possível enviar a resposta. Verifique se a API do ENEM está disponível.");
+  } finally {
+    enemState.enviando = false;
+  }
 }
 
 /** Avança para a próxima questão do lote */
@@ -1460,13 +1610,19 @@ function conquistaCard(c) {
 async function loadConquistas() {
   await layout();
   const el = document.getElementById("page-content");
-  const lista = await apiFetch("/conquistas/");
-  const desbloqueadas = lista.filter((c) => c.desbloqueada).length;
-
-  el.innerHTML = `
-    <h1>Conquistas</h1>
-    <p class="subtitulo">${desbloqueadas} de ${lista.length} desbloqueadas</p>
-    <div class="conquistas-grade">${lista.map(conquistaCard).join("")}</div>`;
+  try {
+    const lista = await apiFetch("/conquistas/");
+    const desbloqueadas = lista.filter((c) => c.desbloqueada).length;
+    el.innerHTML = `
+      <h1>Conquistas</h1>
+      <p class="subtitulo">${desbloqueadas} de ${lista.length} desbloqueadas</p>
+      <div class="conquistas-grade">${lista.map(conquistaCard).join("")}</div>`;
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar suas conquistas.",
+      "loadConquistas()",
+    );
+  }
 }
 
 // =============================================================================
@@ -1502,7 +1658,16 @@ function favoritoItem(a) {
 async function loadFavoritos() {
   await layout();
   const el = document.getElementById("page-content");
-  const lista = await apiFetch("/favoritos/");
+  let lista;
+  try {
+    lista = await apiFetch("/favoritos/");
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar seus favoritos.",
+      "loadFavoritos()",
+    );
+    return;
+  }
 
   if (!lista.length) {
     el.innerHTML = `
@@ -1525,7 +1690,11 @@ async function loadFavoritos() {
  * @param {number} id - ID da aula a ser desfavoritada
  */
 async function desfavoritar(id) {
-  await apiFetch(`/aulas/${id}/favoritar/`, { method: "POST" });
+  try {
+    await apiFetch(`/aulas/${id}/favoritar/`, { method: "POST" });
+  } catch (e) {
+    mostrarMensagem("erro", (e && e.detail) || "Não foi possível remover o favorito.");
+  }
   loadFavoritos();
 }
 
@@ -1564,7 +1733,16 @@ function historicoItem(h) {
 async function loadPerfil() {
   await layout();
   const el = document.getElementById("page-content");
-  const data = await apiFetch("/perfil/");
+  let data;
+  try {
+    data = await apiFetch("/perfil/");
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      "Não foi possível carregar seu perfil.",
+      "loadPerfil()",
+    );
+    return;
+  }
   const u = data.usuario;
   const ni = u.nivel_info;
 
@@ -1646,8 +1824,315 @@ async function loadPerfil() {
  * @param {string} valor - Novo valor da meta (string do select)
  */
 async function atualizarMeta(valor) {
-  await apiFetch("/perfil/", {
-    method: "PUT",
-    body: JSON.stringify({ meta_diaria_xp: parseInt(valor, 10) }),
-  });
+  try {
+    await apiFetch("/perfil/", {
+      method: "PUT",
+      body: JSON.stringify({ meta_diaria_xp: parseInt(valor, 10) }),
+    });
+    mostrarMensagem("sucesso", "Meta diária atualizada!");
+  } catch (e) {
+    mostrarMensagem("erro", (e && e.detail) || "Não foi possível atualizar a meta.");
+  }
+}
+
+// =============================================================================
+// CURRÍCULO — WIZARD DE SELEÇÃO PROGRESSIVA
+// =============================================================================
+
+/** Estado do wizard de currículo */
+let curriculoState = {
+  nivel: null,        // codigo do nivel (fundamental, medio, superior)
+  curriculos: [],     // lista de curriculos filtrados por nivel
+  curriculo: null,    // curriculo selecionado
+  etapas: [],         // etapas do curriculo selecionado
+  etapa: null,        // etapa selecionada
+  instituicoes: [],   // para superior
+  instituicao: null,  // para superior
+  cursos: [],         // para superior
+  curso: null,        // para superior
+};
+
+/**
+ * Carrega e renderiza a página de seleção de currículo
+ */
+async function loadCurriculo() {
+  await layout();
+  const el = document.getElementById("page-content");
+
+  const user = getUser() || {};
+  const nivelAtual = user.nivel || "Ensino Médio";
+
+  el.innerHTML = `
+    <h1>Currículo</h1>
+    <p class="subtitulo">Selecione o currículo que você estuda. Isso ajuda a personalizar seu conteúdo.</p>
+    <div id="curriculo-wizard">${loaderHTML()}</div>`;
+
+  try {
+    const curriculos = await apiFetch("/curricula/");
+    curriculoState.curriculos = curriculos;
+    renderCurriculoNiveis(nivelAtual);
+  } catch (e) {
+    document.getElementById("curriculo-wizard").innerHTML = erroPaginaHTML(
+      "Não foi possível carregar os currículos. Verifique sua conexão.",
+      "loadCurriculo()",
+    );
+  }
+}
+
+/**
+ * Renderiza o passo 1: seleção de nível
+ */
+function renderCurriculoNiveis(nivelAtual) {
+  const el = document.getElementById("curriculo-wizard");
+  const niveis = [
+    { codigo: "fundamental", nome: "Ensino Fundamental", icon: "bi-journal-richtext", desc: "1º ao 9º ano" },
+    { codigo: "medio", nome: "Ensino Médio", icon: "bi-mortarboard", desc: "1ª à 3ª série" },
+    { codigo: "superior", nome: "Ensino Superior", icon: "bi-building", desc: "Graduação e pós-graduação" },
+  ];
+
+  el.innerHTML = `
+    <div class="wizard-steps">
+      <span class="wizard-step active">1. Nível</span>
+      <span class="wizard-step">2. Currículo</span>
+      <span class="wizard-step">3. Etapa</span>
+    </div>
+    <div class="curriculo-niveis">
+      ${niveis.map(n => `
+        <button class="card curriculo-nivel" onclick="curriculoSelecionarNivel('${n.codigo}')">
+          <div class="curriculo-nivel-icon"><i class="bi ${n.icon}"></i></div>
+          <h3>${n.nome}</h3>
+          <p>${n.desc}</p>
+        </button>
+      `).join("")}
+    </div>`;
+}
+
+/**
+ * Passo 1 → 2: Usuário selecionou o nível
+ */
+async function curriculoSelecionarNivel(codigo) {
+  curriculoState.nivel = codigo;
+  const el = document.getElementById("curriculo-wizard");
+
+  if (codigo === "superior") {
+    el.innerHTML = loaderHTML();
+    try {
+      const [insts, curriculos] = await Promise.all([
+        apiFetch("/institutions/"),
+        apiFetch(`/curricula/?nivel=${codigo}`),
+      ]);
+      curriculoState.instituicoes = insts;
+      curriculoState.curriculos = curriculos;
+      renderCurriculoInstituicoes();
+    } catch (e) {
+      el.innerHTML = erroPaginaHTML("Erro ao carregar instituições.", "loadCurriculo()");
+    }
+    return;
+  }
+
+  const filtrados = curriculoState.curriculos.filter(c => c.nivel && c.nivel.codigo === codigo);
+  curriculoState.curriculos = filtrados;
+
+  if (filtrados.length === 1) {
+    curriculoState.curriculo = filtrados[0];
+    await curriculoCarregarEtapas();
+    return;
+  }
+
+  renderCurriculoLista(filtrados);
+}
+
+/**
+ * Renderiza seleção de instituição (Superior)
+ */
+function renderCurriculoInstituicoes() {
+  const el = document.getElementById("curriculo-wizard");
+  const insts = curriculoState.instituicoes;
+
+  el.innerHTML = `
+    <div class="wizard-steps">
+      <span class="wizard-step done">1. Nível</span>
+      <span class="wizard-step active">2. Instituição</span>
+      <span class="wizard-step">3. Curso</span>
+    </div>
+    <p class="subtitulo">Escolha a instituição de ensino:</p>
+    <div class="curriculo-niveis">
+      ${insts.map(i => `
+        <button class="card curriculo-nivel" onclick="curriculoSelecionarInstituicao(${i.id})">
+          <h3>${escapeHtml(i.sigla || i.nome)}</h3>
+          <p>${escapeHtml(i.nome)}</p>
+        </button>
+      `).join("")}
+    </div>`;
+}
+
+/**
+ * Passo instituição → curso
+ */
+async function curriculoSelecionarInstituicao(id) {
+  curriculoState.instituicao = curriculoState.instituicoes.find(i => i.id === id);
+  const el = document.getElementById("curriculo-wizard");
+  el.innerHTML = loaderHTML();
+
+  try {
+    const cursos = await apiFetch(`/courses/?institution=${id}`);
+    curriculoState.cursos = cursos;
+    renderCurriculoCursos();
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML("Erro ao carregar cursos.", "loadCurriculo()");
+  }
+}
+
+/**
+ * Renderiza seleção de curso (Superior)
+ */
+function renderCurriculoCursos() {
+  const el = document.getElementById("curriculo-wizard");
+  const cursos = curriculoState.cursos;
+
+  el.innerHTML = `
+    <div class="wizard-steps">
+      <span class="wizard-step done">1. Nível</span>
+      <span class="wizard-step done">2. Instituição</span>
+      <span class="wizard-step active">3. Curso</span>
+    </div>
+    <p class="subtitulo">Escolha o curso na <strong>${escapeHtml(curriculoState.instituicao.sigla)}</strong>:</p>
+    <div class="curriculo-niveis">
+      ${cursos.map(c => `
+        <button class="card curriculo-nivel" onclick="curriculoSelecionarCurso(${c.id})">
+          <h3>${escapeHtml(c.nome)}</h3>
+          <p>${escapeHtml(c.grau)} · ${c.duracao_semestres} semestres</p>
+        </button>
+      `).join("")}
+    </div>`;
+}
+
+/**
+ * Passo curso → curriculo associado
+ */
+async function curriculoSelecionarCurso(cursoId) {
+  curriculoState.curso = curriculoState.cursos.find(c => c.id === cursoId);
+  const el = document.getElementById("curriculo-wizard");
+  el.innerHTML = loaderHTML();
+
+  try {
+    const curriculos = await apiFetch(`/curricula/?curso=${cursoId}`);
+    if (curriculos.length === 1) {
+      curriculoState.curriculo = curriculos[0];
+      await curriculoCarregarEtapas();
+    } else if (curriculos.length > 1) {
+      renderCurriculoLista(curriculos);
+    } else {
+      el.innerHTML = erroPaginaHTML("Nenhum currículo encontrado para este curso.", "loadCurriculo()");
+    }
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML("Erro ao carregar currículos.", "loadCurriculo()");
+  }
+}
+
+/**
+ * Renderiza lista de currículos (quando há mais de um)
+ */
+function renderCurriculoLista(curriculos) {
+  const el = document.getElementById("curriculo-wizard");
+  el.innerHTML = `
+    <div class="wizard-steps">
+      <span class="wizard-step done">1. Nível</span>
+      <span class="wizard-step active">2. Currículo</span>
+      <span class="wizard-step">3. Etapa</span>
+    </div>
+    <p class="subtitulo">Escolha o currículo:</p>
+    <div class="curriculo-niveis">
+      ${curriculos.map(c => `
+        <button class="card curriculo-nivel" onclick="curriculoSelecionarCurriculo(${c.id})">
+          <h3>${escapeHtml(c.nome)}</h3>
+          <p>${escapeHtml(c.descricao || c.versao || "")}</p>
+        </button>
+      `).join("")}
+    </div>`;
+}
+
+/**
+ * Passo currículo → etapas
+ */
+async function curriculoSelecionarCurriculo(id) {
+  curriculoState.curriculo = curriculoState.curriculos.find(c => c.id === id);
+  await curriculoCarregarEtapas();
+}
+
+/**
+ * Carrega etapas do currículo selecionado e renderiza o passo 3
+ */
+async function curriculoCarregarEtapas() {
+  const el = document.getElementById("curriculo-wizard");
+  el.innerHTML = loaderHTML();
+
+  try {
+    const detalhe = await apiFetch(`/curricula/${curriculoState.curriculo.id}/`);
+    curriculoState.etapas = detalhe.etapas || [];
+
+    if (curriculoState.etapas.length === 0) {
+      await curriculoSalvar(null);
+      return;
+    }
+
+    renderCurriculoEtapas();
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML("Erro ao carregar etapas do currículo.", "loadCurriculo()");
+  }
+}
+
+/**
+ * Renderiza seleção de etapa (ano/série ou semestre)
+ */
+function renderCurriculoEtapas() {
+  const el = document.getElementById("curriculo-wizard");
+  const etapas = curriculoState.etapas;
+
+  el.innerHTML = `
+    <div class="wizard-steps">
+      <span class="wizard-step done">1. Nível</span>
+      <span class="wizard-step done">2. Currículo</span>
+      <span class="wizard-step active">3. Etapa</span>
+    </div>
+    <p class="subtitulo">Em qual etapa do <strong>${escapeHtml(curriculoState.curriculo.nome)}</strong> você está?</p>
+    <div class="curriculo-niveis">
+      ${etapas.map(e => `
+        <button class="card curriculo-nivel" onclick="curriculoSalvar(${e.id})">
+          <h3>${escapeHtml(e.nome)}</h3>
+          <p>${escapeHtml(e.tipo)}</p>
+        </button>
+      `).join("")}
+    </div>`;
+}
+
+/**
+ * Salva a seleção de currículo no perfil (PUT /api/perfil/)
+ */
+async function curriculoSalvar(etapaId) {
+  const el = document.getElementById("curriculo-wizard");
+  el.innerHTML = loaderHTML();
+
+  try {
+    await apiFetch("/perfil/", {
+      method: "PUT",
+      body: JSON.stringify({
+        curriculum_id: curriculoState.curriculo.id,
+        etapa_academica_id: etapaId,
+      }),
+    });
+
+    el.innerHTML = `
+      <div class="revisao-vazio">
+        <i class="bi bi-check-circle" style="color:var(--green);font-size:3rem"></i>
+        <h1>Currículo salvo!</h1>
+        <p>${escapeHtml(curriculoState.curriculo.nome)}${etapaId ? " — " + escapeHtml(curriculoState.etapas.find(e => e.id === etapaId)?.nome || "") : ""}</p>
+        <button class="btn" onclick="window.location.href='dashboard.html'">Ir para o Dashboard</button>
+      </div>`;
+  } catch (e) {
+    el.innerHTML = erroPaginaHTML(
+      (e && e.detail) || "Não foi possível salvar o currículo. Tente novamente.",
+      "curriculoSalvar(" + etapaId + ")",
+    );
+  }
 }

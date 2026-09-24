@@ -100,6 +100,11 @@ urlpatterns = [
     path("api/enem/", include("apps.enem.urls")),                  # Provas e questões do ENEM
 
     # ========================================================================
+    # CURRÍCULOS (Curriculum Engine)
+    # ========================================================================
+    path("api/", include("apps.curriculum.urls")),                   # Currículos, instituições e cursos
+
+    # ========================================================================
     # FRONTEND (servir páginas HTML)
     # ========================================================================
     path("", serve_frontend, name="frontend-index"),                              # Página inicial (login.html)

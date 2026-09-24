@@ -32,7 +32,7 @@ from apps.core.services import progresso_materia
 # ==============================================================================
 
 
-def _aula_basica(aula, user):
+def _aula_basica(aula, user, concluidas=None, favoritadas=None, anotacoes=None):
     """
     Serializa os dados básicos de uma aula para um usuário específico.
 
@@ -40,16 +40,36 @@ def _aula_basica(aula, user):
     - Dados da aula (id, título, descrição, XP, dificuldade, tempo)
     - Status personalizado do usuário (concluída, favoritada, anotação)
 
+    Os parâmetros `concluidas`, `favoritadas` e `anotacoes` (conjuntos/dicts
+    de IDs pré-computados) evitam N+1 queries quando várias aulas são
+    serializadas de uma vez.
+
     Args:
         aula: Instância do modelo Aula
         user: Usuário logado (para verificar status)
+        concluidas: Conjunto de IDs de aulas concluídas (opcional)
+        favoritadas: Conjunto de IDs de aulas favoritadas (opcional)
+        anotacoes: Dict {aula_id: texto} de anotações (opcional)
 
     Returns:
         dict com dados da aula e status do usuário
     """
-    concluida = AulaConcluida.objects.filter(usuario=user, aula=aula).exists()
-    favoritada = Favorito.objects.filter(usuario=user, aula=aula).exists()
-    anotacao = Anotacao.objects.filter(usuario=user, aula=aula).first()
+    if concluidas is not None:
+        concluida = aula.id in concluidas
+    else:
+        concluida = AulaConcluida.objects.filter(usuario=user, aula=aula).exists()
+
+    if favoritadas is not None:
+        favoritada = aula.id in favoritadas
+    else:
+        favoritada = Favorito.objects.filter(usuario=user, aula=aula).exists()
+
+    if anotacoes is not None:
+        anotacao = anotacoes.get(aula.id, "")
+    else:
+        anotacao_obj = Anotacao.objects.filter(usuario=user, aula=aula).first()
+        anotacao = anotacao_obj.texto if anotacao_obj else ""
+
     return {
         "id": aula.id,
         "materia_id": aula.materia_id,
@@ -61,7 +81,7 @@ def _aula_basica(aula, user):
         "ordem": aula.ordem,
         "concluida": concluida,
         "favoritada": favoritada,
-        "anotacao": anotacao.texto if anotacao else "",
+        "anotacao": anotacao,
         "exercicios": aula.exercicios.filter(ativa=True).count(),
     }
 
@@ -71,7 +91,7 @@ def _aula_basica(aula, user):
 # ==============================================================================
 
 
-def serializer_materia(materia, user):
+def serializer_materia(materia, user, feitas=None):
     """
     Serializa dados básicos de uma matéria.
 
@@ -83,6 +103,7 @@ def serializer_materia(materia, user):
     Args:
         materia: Instância do modelo Materia
         user: Usuário logado
+        feitas: Aulas concluídas pelo usuário (opcional — evita N+1 em listas)
 
     Returns:
         dict com dados da matéria e progresso
@@ -96,7 +117,7 @@ def serializer_materia(materia, user):
         "dificuldade": materia.dificuldade,
         "aulas": materia.aulas.filter(ativa=True).count(),
         "exercicios": materia.exercicios.filter(ativa=True).count(),
-        "progresso": progresso_materia(user, materia),
+        "progresso": progresso_materia(user, materia, feitas=feitas),
     }
 
 
@@ -128,12 +149,24 @@ def serializer_materia_detalhe(materia, user):
     proxima_nao_concluida = next((a for a in aulas if a.id not in concluidas), None)
 
     data["aulas"] = []
+    # Pré-computa status das aulas em lote (evita N+1 por aula: concluída,
+    # favoritada e anotação passam a ser consultadas de uma única vez)
+    favoritadas = set(
+        Favorito.objects.filter(usuario=user, aula__in=aulas).values_list("aula_id", flat=True)
+    )
+    anotacoes = dict(
+        Anotacao.objects.filter(usuario=user, aula__in=aulas).values_list("aula_id", "texto")
+    )
     for indice, aula in enumerate(aulas):
         concluida = aula.id in concluidas
         atual = not concluida and aula.id == (proxima_nao_concluida.id if proxima_nao_concluida else None)
         # Bloqueada: ainda não concluída e existe alguma aula anterior não concluída
         bloqueada = not concluida and any(a.id not in concluidas for a in aulas[:indice])
-        data["aulas"].append({**_aula_basica(aula, user), "atual": atual, "bloqueada": bloqueada})
+        data["aulas"].append({
+            **_aula_basica(aula, user, concluidas, favoritadas, anotacoes),
+            "atual": atual,
+            "bloqueada": bloqueada,
+        })
     return data
 
 

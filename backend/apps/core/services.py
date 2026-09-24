@@ -29,15 +29,21 @@ FUNÇÕES DE REVISÃO ESPAÇADA:
 - registrar_revisao: agenda ou atualiza revisão para um exercício
 - questoes_para_revisao: lista exercícios pendentes de revisão
 
+Algoritmo de revisão espaçada (behavior escolhido pelo produto):
+- Erro → revisão para AMANHÃ (1 dia)
+- Acerto → espaçamento progressivamente maior (1º acerto: 1 dia; 2º: 3 dias)
+- Domínio → remoção da revisão (3 acertos seguidos)
+
 FUNÇÕES AUXILIARES:
 - registrar_historico: cria registro no histórico de atividades
 - conceder_bonus_nivel: aplica bônus de XP ao subir de nível
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from apps.core.models import (
     AulaConcluida,
@@ -68,6 +74,17 @@ NIVEIS_TITULOS = [
     "Erudito",       # Nível 11
     "Lenda",         # Nível 12+
 ]
+
+# ==============================================================================
+# CONSTANTES DA REVISÃO ESPAÇADA
+# ==============================================================================
+
+# Quantidade de acertos seguidos necessários para considerar a questão dominada
+ACERTOS_PARA_DOMINIO = 3
+
+# Espaçamento em dias após cada acerto seguido (antes de dominar)
+# 1º acerto seguido → revisão em 1 dia; 2º acerto seguido → revisão em 3 dias
+REVISAO_DIAS_POR_ACERTO = {1: 1, 2: 3}
 
 
 # ==============================================================================
@@ -183,12 +200,12 @@ def calcular_streak(historico):
     Returns:
         int: Número de dias consecutivos com atividade
     """
-    # Converte as datas do histórico para objetos date
-    datas = {h.data.astimezone().date() if hasattr(h, "data") else h for h in historico}
+    # Converte as datas do histórico para objetos date (no fuso horário do Django)
+    datas = {timezone.localtime(h.data).date() if hasattr(h, "data") else h for h in historico}
     if not datas:
         return 0
 
-    hoje = date.today()
+    hoje = timezone.localdate()
     if hoje not in datas:
         # Verifica se ontem teve atividade (para manter streak vivo)
         ontem = hoje - timedelta(days=1)
@@ -216,8 +233,8 @@ def xp_hoje(historico):
     Returns:
         int: Total de XP ganho hoje
     """
-    hoje = date.today()
-    return sum(h.xp for h in historico if h.data.astimezone().date() == hoje)
+    hoje = timezone.localdate()
+    return sum(h.xp for h in historico if timezone.localtime(h.data).date() == hoje)
 
 
 def calcular_precisao(tentativas):
@@ -242,7 +259,7 @@ def calcular_precisao(tentativas):
     }
 
 
-def progresso_materia(usuario, materia):
+def progresso_materia(usuario, materia, feitas=None):
     """
     Calcula o progresso de conclusão de uma matéria (0-100%).
 
@@ -251,6 +268,8 @@ def progresso_materia(usuario, materia):
     Args:
         usuario: Usuário logado
         materia: Matéria a calcular o progresso
+        feitas: Total de aulas concluídas (opcional — evita nova consulta
+                quando o chamador já calculou o valor em lote)
 
     Returns:
         int: Percentual de conclusão (0 a 100)
@@ -259,7 +278,8 @@ def progresso_materia(usuario, materia):
     total = aulas.count()
     if total == 0:
         return 0
-    feitas = AulaConcluida.objects.filter(usuario=usuario, aula__materia=materia).count()
+    if feitas is None:
+        feitas = AulaConcluida.objects.filter(usuario=usuario, aula__materia=materia).count()
     return round((feitas / total) * 100)
 
 
@@ -391,8 +411,12 @@ def verificar_conquistas(usuario):
         # Verifica se as condições foram atendidas
         if not condicao_atendida(usuario, conquista.codigo):
             continue
-        # Desbloqueia a conquista
-        ConquistaUsuario.objects.create(usuario=usuario, conquista=conquista)
+        # Desbloqueia a conquista de forma idempotente (evita XP duplicado em corridas)
+        _, criado = ConquistaUsuario.objects.get_or_create(
+            usuario=usuario, conquista=conquista
+        )
+        if not criado:
+            continue
         desbloqueadas.append(conquista)
         # Adiciona XP bônus da conquista
         if conquista.xp_recompensa > 0:
@@ -486,14 +510,14 @@ def registrar_revisao(usuario, exercicio, acertou):
     """
     Agenda ou atualiza revisão espaçada para um exercício.
 
-    Algoritmo de repetição espaçada:
-    - Se o usuário ACERTU:
-        - Se é a primeira vez: agenda revisão para amanhã (1 dia)
-        - Se já existia revisão: agenda para 3 dias
-        - Se acertou 2 vezes seguidas: REMOVE a revisão (dominou)
+    Algoritmo de repetição espaçada (behavior escolhido pelo produto):
     - Se o usuário ERROU:
         - Agenda revisão para amanhã (1 dia)
         - Reseta a contagem de acertos seguidos
+    - Se o usuário ACERTOU:
+        - Incrementa a contagem de acertos seguidos
+        - Atingiu ACERTOS_PARA_DOMINIO (3): REMOVE a revisão (dominou)
+        - Senão: agenda com espaçamento progressivo (1º acerto: 1 dia; 2º: 3 dias)
 
     Args:
         usuario: Usuário logado
@@ -501,28 +525,29 @@ def registrar_revisao(usuario, exercicio, acertou):
         acertou: Se True, o usuário acertou
 
     Returns:
-        Revisao criada/atualizada ou None se removida
+        Revisao criada/atualizada ou None se removida (domínio)
     """
+    hoje = timezone.localdate()
     revisao, criada = Revisao.objects.get_or_create(
         usuario=usuario,
         exercicio=exercicio,
-        defaults={"proxima_revisao": date.today()},
+        defaults={"proxima_revisao": hoje},
     )
 
     if acertou:
         revisao.acertos_seguidos += 1
-        # Se já acertou 2 vezes seguidas, remove da revisão (dominou)
-        if not criada and revisao.acertos_seguidos >= 2:
+        # 3 acertos seguidos → domina a questão → remove da rotina de revisão
+        if revisao.acertos_seguidos >= ACERTOS_PARA_DOMINIO:
             revisao.delete()
             return None
-        # Agenda revisão: 1 dia (primeira vez) ou 3 dias (já revisou antes)
-        dias = 1 if criada else 3
-        revisao.proxima_revisao = date.today() + timedelta(days=dias)
+        # Espaçamento progressivo: 1º acerto em 1 dia, 2º em 3 dias
+        dias = REVISAO_DIAS_POR_ACERTO.get(revisao.acertos_seguidos, 3)
+        revisao.proxima_revisao = hoje + timedelta(days=dias)
         revisao.save()
     else:
-        revisao.erros += 1
         revisao.acertos_seguidos = 0  # Reseta sequência de acertos
-        revisao.proxima_revisao = date.today() + timedelta(days=1)  # Revisão amanhã
+        revisao.erros += 1
+        revisao.proxima_revisao = hoje + timedelta(days=1)  # Revisão amanhã
         revisao.save()
 
     return revisao
@@ -533,8 +558,8 @@ def questoes_para_revisao(usuario):
     Retorna exercícios pendentes de revisão para o usuário.
 
     Busca exercícios cuja data de revisão agendada é hoje ou anterior.
-    Esses são exercícios que o usuário errou e precisa revisar
-    para fixar o conteúdo.
+    Inclui questões que foram erradas (revisão imediata) e questões
+    ainda não dominadas cujo espaçamento venceu (acertos progressivos).
 
     Args:
         usuario: Usuário logado
@@ -546,7 +571,7 @@ def questoes_para_revisao(usuario):
 
     ids = Revisao.objects.filter(
         usuario=usuario,
-        proxima_revisao__lte=date.today(),
+        proxima_revisao__lte=timezone.localdate(),
     ).values_list("exercicio_id", flat=True)
     return list(Exercicio.objects.filter(id__in=ids, ativa=True).order_by("id"))
 

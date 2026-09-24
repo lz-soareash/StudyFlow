@@ -89,6 +89,24 @@ class User(AbstractUser):
     # Campo de auditoria: data/hora em que a conta foi criada
     criado_em = models.DateTimeField("Criado em", auto_now_add=True)
 
+    # Preferência acadêmica (Curriculum Engine): currículo e etapa escolhidos
+    # pelo usuário. Instituição/curso/semestre (Superior) são alcançáveis via
+    # curriculo.curso / curriculo.etapas — evita duplicar o campo `nivel`.
+    curriculum = models.ForeignKey(
+        "curriculum.Curriculum",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usuarios",
+    )
+    etapa_academica = models.ForeignKey(
+        "curriculum.AcademicStage",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usuarios",
+    )
+
     # Usa o gerenciador customizado
     objects = UserManager()
 
